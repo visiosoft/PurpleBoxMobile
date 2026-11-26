@@ -3,6 +3,7 @@ import Constants from 'expo-constants'
 import { Platform } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { api } from './api'
+import { isActiveChat, samePhone } from './activeChat'
 
 /**
  * Push notifications, via Expo — lead assignment, and every inbound WhatsApp
@@ -44,6 +45,9 @@ Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
     const data = notification.request.content.data as PushData
     const silent = (data as LeadDismissData)?.type === 'lead_assigned_dismiss'
+      // The rep is already reading this customer's chat: the message shows
+      // up there, so no banner on top of it (as in WhatsApp).
+      || ((data as WhatsAppMessageData)?.type === 'whatsapp_message' && isActiveChat((data as WhatsAppMessageData).phone))
     return {
       shouldShowAlert: !silent,
       shouldShowBanner: !silent,
@@ -105,6 +109,89 @@ async function forgetAndDismiss(leadId: string) {
   }
 }
 
+/** Android notification channel for customer WhatsApp messages. The server
+ *  names it in the message push (services/leadNotify.js), so it must exist
+ *  on the phone first — Android drops a push for a channel it doesn't have. */
+export const MESSAGES_CHANNEL = 'messages'
+
+/**
+ * Android channels: one for lead assignments, one for customer messages, so
+ * a rep can tune each from the phone's own settings. Safe to call on every
+ * launch; Android keeps whatever the person changed.
+ */
+export async function ensureNotificationChannels(): Promise<void> {
+  if (Platform.OS !== 'android') return
+  await Notifications.setNotificationChannelAsync('lead-assignments', {
+    name: 'Lead assignments',
+    description: 'A new lead has been given to you.',
+    importance: Notifications.AndroidImportance.HIGH,
+    vibrationPattern: [0, 200, 200, 200],
+    lightColor: '#34A853',
+  })
+  await Notifications.setNotificationChannelAsync(MESSAGES_CHANNEL, {
+    name: 'Messages',
+    description: 'A customer wrote to you on WhatsApp.',
+    importance: Notifications.AndroidImportance.HIGH,
+    vibrationPattern: [0, 150, 100, 150],
+    lightColor: '#25D366',
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+    showBadge: true,
+  })
+}
+
+/** Where a tapped notification should take the rep. */
+export type ChatTarget = { phone: string; name: string; leadId: string }
+
+function chatTargetOf(data: PushData | undefined): ChatTarget | 'inbox' | null {
+  const type = (data as { type?: string } | undefined)?.type
+  if (type === 'lead_assigned' || type === 'whatsapp_message') {
+    const d = data as LeadAssignedData | WhatsAppMessageData
+    if (!d.phone) return 'inbox'
+    return { phone: d.phone, name: d.name || '', leadId: d.leadId || '' }
+  }
+  if (type === 'lead_assigned_summary') return 'inbox'
+  return null
+}
+
+/* A tap can be reported twice — once by the launch check below and once by
+ * the response listener once it is attached — so each one is acted on once. */
+const handledResponses = new Set<string>()
+function firstTime(response: Notifications.NotificationResponse): boolean {
+  const key = `${response.notification.request.identifier}:${response.actionIdentifier}`
+  if (handledResponses.has(key)) return false
+  handledResponses.add(key)
+  return true
+}
+
+/**
+ * The notification that started the app from closed, if any, and not yet
+ * acted on. Read once the person is signed in, so the startup redirect to
+ * Leads cannot win the race and leave them on the wrong screen.
+ */
+export async function takeLaunchTarget(): Promise<ChatTarget | 'inbox' | null> {
+  if (Platform.OS === 'web') return null
+  try {
+    const response = await Notifications.getLastNotificationResponseAsync()
+    if (!response || !firstTime(response)) return null
+    return chatTargetOf(response.notification.request.content.data as PushData)
+  } catch {
+    return null
+  }
+}
+
+/** Opening a chat clears that customer's notifications from the tray. */
+export async function dismissChatNotifications(phone: string): Promise<void> {
+  if (Platform.OS === 'web' || !phone) return
+  try {
+    const shown = await Notifications.getPresentedNotificationsAsync()
+    await Promise.all(shown
+      .filter((n) => samePhone((n.request.content.data as WhatsAppMessageData | undefined)?.phone, phone))
+      .map((n) => Notifications.dismissNotificationAsync(n.request.identifier)))
+  } catch {
+    // Nothing to clear, or the OS refused — the rep can swipe it away.
+  }
+}
+
 function projectId(): string | undefined {
   return (
     (Constants.expoConfig?.extra?.eas?.projectId as string | undefined) ??
@@ -125,6 +212,8 @@ function projectId(): string | undefined {
 export async function registerForPushNotificationsAsync(): Promise<string | null> {
   if (Platform.OS === 'web') return null
   try {
+    // First: Android 13+ only shows the permission prompt once a channel exists.
+    await ensureNotificationChannels()
     const { status: existing } = await Notifications.getPermissionsAsync()
     let status = existing
     if (status !== 'granted') {
@@ -134,18 +223,6 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
     if (status !== 'granted') {
       console.warn('[Push] Permission not granted, status:', status)
       return null
-    }
-
-    if (Platform.OS === 'android') {
-      // High importance so a lead assignment can actually interrupt — the
-      // one category of push this app sends that is worth a heads-up
-      // banner rather than a silent tray entry.
-      await Notifications.setNotificationChannelAsync('lead-assignments', {
-        name: 'Lead assignments',
-        importance: Notifications.AndroidImportance.HIGH,
-        vibrationPattern: [0, 200, 200, 200],
-        lightColor: '#34A853',
-      })
     }
 
     const pid = projectId()
@@ -195,6 +272,11 @@ export async function unregisterCurrentPushToken(): Promise<void> {
 
 type Router = { push: (opts: { pathname: string; params?: Record<string, string> }) => void }
 
+export function openTarget(router: Router, target: ChatTarget | 'inbox') {
+  if (target === 'inbox') router.push({ pathname: '/whatsapp' })
+  else router.push({ pathname: '/whatsapp/[phone]', params: target })
+}
+
 /**
  * Wired once from the ROOT layout (app/_layout.tsx). Three things, all keyed
  * off `data.type`:
@@ -221,20 +303,11 @@ export function wireNotificationListeners(router: Router): () => void {
   })
 
   const responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
-    const data = response.notification.request.content.data as PushData
-    const type = (data as { type?: string })?.type
-    if (type === 'lead_assigned' || type === 'whatsapp_message') {
-      const d = data as LeadAssignedData | WhatsAppMessageData
-      router.push({
-        pathname: '/whatsapp/[phone]',
-        params: { phone: d.phone, name: d.name || '', leadId: d.leadId || '' },
-      })
-    } else if ((data as LeadAssignedSummaryData)?.type === 'lead_assigned_summary') {
-      // Several leads collapsed into one reminder (see
-      // services/leadAssignReminder.js) has nowhere specific to deep-link
-      // to — it opens the WhatsApp list instead of guessing which thread.
-      router.push({ pathname: '/whatsapp' })
-    }
+    if (!firstTime(response)) return
+    const target = chatTargetOf(response.notification.request.content.data as PushData)
+    // Several leads collapsed into one reminder (services/leadAssignReminder.js)
+    // has nowhere specific to go — it opens the Inbox list instead of guessing.
+    if (target) openTarget(router, target)
   })
 
   return () => {
@@ -250,14 +323,7 @@ export function wireNotificationListeners(router: Router): () => void {
 export async function sendLocalTestNotification(): Promise<void> {
   if (Platform.OS === 'web') return
   try {
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('lead-assignments', {
-        name: 'Lead assignments',
-        importance: Notifications.AndroidImportance.HIGH,
-        vibrationPattern: [0, 200, 200, 200],
-        lightColor: '#34A853',
-      })
-    }
+    await ensureNotificationChannels()
 
     await Notifications.scheduleNotificationAsync({
       content: {

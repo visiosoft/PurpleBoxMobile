@@ -5,7 +5,6 @@ import { unitApi } from '../../lib/units'
 import { apiError } from '../../lib/api'
 import { COLORS, FONTS } from '../../lib/theme'
 import { STATUS_STYLE, statusLabel } from './statusStyle'
-import PressableScale from '../PressableScale'
 
 function formatDate(iso?: string): string {
   return iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—'

@@ -56,6 +56,8 @@ function RouteGuard({ children }: { children: React.ReactNode }) {
   const segments = useSegments()
   const router = useRouter()
 
+  const checkedLaunch = useRef(false)
+
   useEffect(() => {
     if (isLoading) return
     // The tabs, plus the full screens pushed over them from any tab.
@@ -65,6 +67,16 @@ function RouteGuard({ children }: { children: React.ReactNode }) {
     } else if (isSignedIn && !inAuthGroup) {
       // Same landing tab as (tabs)/_layout.tsx's own initialRouteName.
       router.replace('/leads')
+    }
+    // The app was opened by tapping a message notification: go to that chat
+    // now that the person is signed in, after the landing redirect above,
+    // so the redirect can't leave them on Leads instead.
+    if (isSignedIn && !checkedLaunch.current) {
+      checkedLaunch.current = true
+      loadPushNotifications().then(async (push) => {
+        const target = await push?.takeLaunchTarget()
+        if (push && target) setTimeout(() => push.openTarget(router, target), 0)
+      })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSignedIn, isLoading, segments.join('/')])

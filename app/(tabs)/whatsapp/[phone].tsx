@@ -18,6 +18,7 @@ import { LEAD_STATUS_FLOW, statusMeta } from '../../../src/lib/leadStatus'
 import { apiError } from '../../../src/lib/api'
 import { notify, confirmAction } from '../../../src/lib/alert'
 import { markSeen } from '../../../src/lib/seen'
+import { setActiveChat } from '../../../src/lib/activeChat'
 import { useAuth } from '../../../src/lib/auth'
 import { COLORS, FONTS } from '../../../src/lib/theme'
 import Attachment from '../../../src/components/whatsapp/Attachment'
@@ -86,6 +87,15 @@ export default function ChatThreadScreen() {
   // another bottom tab, or back to the thread list, and this poll would
   // otherwise keep firing for a chat nobody is looking at.
   const isFocused = useIsFocused()
+
+  // While this chat is on screen: no banners for its messages, and its
+  // notifications leave the tray (as in WhatsApp).
+  useEffect(() => {
+    if (!isFocused || !phone) return undefined
+    setActiveChat(phone)
+    if (Platform.OS !== 'web') import('../../../src/lib/pushNotifications').then((p) => p.dismissChatNotifications(phone)).catch(() => {})
+    return () => setActiveChat(null)
+  }, [isFocused, phone])
 
   // .m4a/AAC — the same container the server's send-media route already
   // accepts as-is (only a browser's WebM recording needs remuxing there).

@@ -1,6 +1,10 @@
 import { Stack } from 'expo-router'
 import { COLORS, FONTS } from '../../../src/lib/theme'
 
+// A chat opened straight from a notification still has the Inbox list
+// behind it, so Back goes to the list.
+export const unstable_settings = { initialRouteName: 'index' }
+
 /**
  * A stack nested inside the WhatsApp tab, not a new top-level route — so
  * opening a chat pushes over the list (native back gesture, list still
