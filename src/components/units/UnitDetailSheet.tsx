@@ -6,7 +6,6 @@ import { apiError } from '../../lib/api'
 import { COLORS, FONTS } from '../../lib/theme'
 import { STATUS_STYLE, statusLabel } from './statusStyle'
 import PressableScale from '../PressableScale'
-import { useRouter } from 'expo-router'
 
 function formatDate(iso?: string): string {
   return iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—'
@@ -21,9 +20,6 @@ export default function UnitDetailSheet({ unitId, visible, onClose }: { unitId: 
 
   const unit = data?.unit
   const tone = unit ? STATUS_STYLE[unit.status] : null
-  const router = useRouter()
-  // A booking is always for a lead: pick the lead, then the wizard opens with this unit chosen.
-  const book = () => { if (!unit) return; onClose(); router.push({ pathname: '/book-lead', params: { unit: unit.unitNumber } }) }
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
@@ -60,15 +56,6 @@ export default function UnitDetailSheet({ unitId, visible, onClose }: { unitId: 
                   <Text style={{ fontFamily: FONTS.body, fontSize: 12, color: COLORS.muted }}>per month{unit.discountPct ? ` · ${unit.discountPct}% off first 4 weeks` : ''}</Text>
                 </View>
               )}
-
-              {/* Availability for the customer's dates is checked when it's
-                  prepared, so a unit busy today can still be booked ahead. */}
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <PressableScale onPress={book} style={{ flex: 1, height: 46, borderRadius: 14, backgroundColor: COLORS.purple600, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 }}>
-                  <Ionicons name="key-outline" size={16} color="#fff" />
-                  <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 14, color: '#fff' }}>Quote & book this unit</Text>
-                </PressableScale>
-              </View>
 
               <View style={{ backgroundColor: '#fff', borderRadius: 16, padding: 16 }}>
                 <DetailRow label="Floor" value={unit.floor || '—'} />

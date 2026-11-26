@@ -2,16 +2,16 @@ import { useCallback, useMemo, useState } from 'react'
 import { View, Text, TextInput, FlatList, Pressable, ActivityIndicator, Platform } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useQuery } from '@tanstack/react-query'
-import { useFocusEffect } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import DateTimePicker from '@react-native-community/datetimepicker'
-import { unitApi, type Unit, type UnitStatus } from '../../src/lib/units'
-import { apiError } from '../../src/lib/api'
-import { COLORS, FONTS } from '../../src/lib/theme'
-import { STATUS_STYLE, statusLabel } from '../../src/components/units/statusStyle'
-import UnitDetailSheet from '../../src/components/units/UnitDetailSheet'
-import PressableScale from '../../src/components/PressableScale'
-import ScreenHeader from '../../src/components/ScreenHeader'
+import { unitApi, type Unit, type UnitStatus } from '../src/lib/units'
+import { apiError } from '../src/lib/api'
+import { COLORS, FONTS } from '../src/lib/theme'
+import { STATUS_STYLE, statusLabel } from '../src/components/units/statusStyle'
+import UnitDetailSheet from '../src/components/units/UnitDetailSheet'
+import PressableScale from '../src/components/PressableScale'
+import ScreenHeader from '../src/components/ScreenHeader'
 
 const STATUS_FILTERS: { value: UnitStatus | 'all'; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -29,6 +29,7 @@ function displayDate(iso: string | null): string {
 }
 
 export default function UnitsScreen() {
+  const router = useRouter()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<UnitStatus | 'all'>('all')
   const [size, setSize] = useState<number | null>(null)
@@ -75,7 +76,14 @@ export default function UnitsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.paper }}>
-      <ScreenHeader title="Units" />
+      <ScreenHeader
+        title="Search units"
+        right={
+          <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/profile'))} hitSlop={10}>
+            <Ionicons name="close" size={24} color={COLORS.ink} />
+          </Pressable>
+        }
+      />
       <View style={{ flex: 1 }}>
         <View style={{ paddingHorizontal: 20, paddingTop: 14, paddingBottom: 12, gap: 12 }}>
           <View

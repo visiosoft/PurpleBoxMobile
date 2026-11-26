@@ -11,7 +11,7 @@ import * as ImagePicker from 'expo-image-picker'
 import {
   useAudioRecorder, useAudioRecorderState, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync,
 } from 'expo-audio'
-import { whatsappApi, messageTemplateApi, type WhatsAppMsg, type MessageTemplate, type WhatsAppConversation } from '../../../src/lib/whatsapp'
+import { whatsappApi, messageTemplateApi, mergeMessages, MESSAGE_POLL_WINDOW, type WhatsAppMsg, type MessageTemplate, type WhatsAppConversation } from '../../../src/lib/whatsapp'
 import { leadApi, type LeadStatus } from '../../../src/lib/leads'
 import { userApi } from '../../../src/lib/users'
 import { LEAD_STATUS_FLOW, statusMeta } from '../../../src/lib/leadStatus'
@@ -29,7 +29,6 @@ import UnitSizeSheet from '../../../src/components/UnitSizeSheet'
 import LostReasonSheet from '../../../src/components/LostReasonSheet'
 import ContactedNoteSheet from '../../../src/components/ContactedNoteSheet'
 import PressableScale from '../../../src/components/PressableScale'
-import { AiSheet } from '../../../src/components/AskAiBar'
 
 type PendingMedia = { uri: string; name: string; mimeType: string; kind: 'image' | 'video' | 'audio' }
 
@@ -73,7 +72,6 @@ export default function ChatThreadScreen() {
   const [uploadPct, setUploadPct] = useState<number | null>(null)
   const [sendErr, setSendErr] = useState('')
   const [scoreOpen, setScoreOpen] = useState(false)
-  const [aiOpen, setAiOpen] = useState(false)
   const [statusOpen, setStatusOpen] = useState(false)
   const [followUpOpen, setFollowUpOpen] = useState(false)
   const [quickRepliesOpen, setQuickRepliesOpen] = useState(false)
@@ -94,22 +92,27 @@ export default function ChatThreadScreen() {
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY)
   const recorderState = useAudioRecorderState(recorder, 200)
 
-  // The server will hand back up to 2000 messages for a thread if asked —
-  // fine for a one-time web page load, but this screen refetches on every
-  // 3s poll, so a busy conversation's entire history was going over the
-  // wire again and again just to keep the chat open. Starting small and
-  // growing only when a rep actually scrolls up for history keeps both the
-  // initial open and every poll after it cheap.
-  const [messageLimit, setMessageLimit] = useState(60)
+  // Messages already on this device show straight away; each 3s poll then
+  // asks only for the latest few and merges them in (mergeMessages), so a
+  // long thread is never re-downloaded just to keep the chat live. Older
+  // history is paged in with the server's `before` cursor when the rep
+  // scrolls up, and joins the same saved list.
   const [loadingMore, setLoadingMore] = useState(false)
-  const { data: messages = [], isLoading, isFetching: messagesFetching } = useQuery({
+  const [reachedStart, setReachedStart] = useState(false)
+  const { data: messages = [], isLoading } = useQuery({
     queryKey: ['wa-messages', phone],
-    queryFn: () => whatsappApi.messages(phone, messageLimit),
+    queryFn: async () => {
+      const saved = queryClient.getQueryData<WhatsAppMsg[]>(['wa-messages', phone])
+      const size = saved?.length ? MESSAGE_POLL_WINDOW : 60
+      const fresh = await whatsappApi.messages(phone, size)
+      if (!saved?.length && fresh.length < size) setReachedStart(true)
+      return mergeMessages(saved, fresh, size)
+    },
     enabled: !!phone,
+    staleTime: 0,
     refetchInterval: isFocused ? 3_000 : false,
     refetchIntervalInBackground: false,
   })
-  useEffect(() => { if (!messagesFetching) setLoadingMore(false) }, [messagesFetching])
 
   const { data: lead } = useQuery({
     queryKey: ['lead', leadId],
@@ -218,7 +221,8 @@ export default function ChatThreadScreen() {
 
   // Load conversation list to allow swiping to previous/next chats
   const { data: convData } = useQuery({
-    queryKey: ['wa-conversations-nav'],
+    // Same key and call as the inbox list, so it comes from that cache.
+    queryKey: ['wa-conversations', 'all', ''],
     queryFn: () => whatsappApi.conversations({ limit: 100 }),
     staleTime: 30_000,
   })
@@ -316,8 +320,8 @@ export default function ChatThreadScreen() {
 
   useEffect(() => {
     if (!phone || messages.length === 0) return
-    const last = messages[messages.length - 1]
-    markSeen(phone, last.occurredAt)
+    // Newest first: messages[0] is the latest one.
+    markSeen(phone, messages[0].occurredAt)
   }, [phone, messages])
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['wa-messages', phone] })
@@ -367,13 +371,22 @@ export default function ChatThreadScreen() {
   }, [deleteMessage])
 
   const sending = sendText.isPending || sendMedia.isPending
-  const hasMoreHistory = messages.length >= messageLimit
+  const hasMoreHistory = !reachedStart && messages.length > 0
 
-  const loadMoreHistory = useCallback(() => {
+  const loadMoreHistory = useCallback(async () => {
     if (!hasMoreHistory || loadingMore) return
+    const oldest = messages[messages.length - 1]
     setLoadingMore(true)
-    setMessageLimit((n) => n + 60)
-  }, [hasMoreHistory, loadingMore])
+    try {
+      const older = await whatsappApi.messagesBefore(phone, oldest._id, 60)
+      if (older.length < 60) setReachedStart(true)
+      queryClient.setQueryData<WhatsAppMsg[]>(['wa-messages', phone], (cur) => mergeMessages(cur, older, Infinity))
+    } catch {
+      // Scrolling up again will retry.
+    } finally {
+      setLoadingMore(false)
+    }
+  }, [hasMoreHistory, loadingMore, messages, phone, queryClient])
 
   const renderMessageItem = useCallback(
     ({ item }: { item: WhatsAppMsg }) => <MemoizedMessageBubble msg={item} onDelete={confirmDeleteMessage} />,
@@ -445,18 +458,6 @@ export default function ChatThreadScreen() {
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
-      <AiSheet
-        visible={aiOpen}
-        onClose={() => setAiOpen(false)}
-        context={{ screen: 'WhatsApp chat', leadId: leadId || undefined, phone, name: name || undefined }}
-        suggestions={[
-          'Draft a reply to their last message',
-          'Summarise this chat — what do they need?',
-          'Set a follow-up for 3 days from now',
-          'Book a site visit tomorrow at 11',
-          'Quote them the size they asked about, from next week for a month',
-        ]}
-      />
 
       <View style={{ backgroundColor: COLORS.purple600 }}>
         <SafeAreaView edges={['top']}>
@@ -485,12 +486,6 @@ export default function ChatThreadScreen() {
                 <Text numberOfLines={1} style={{ fontFamily: FONTS.bodyBold, fontSize: 15, color: '#fff' }}>{name || phone}</Text>
                 <Text numberOfLines={1} style={{ marginTop: 1, fontFamily: FONTS.body, fontSize: 11, color: 'rgba(255,255,255,0.8)', fontVariant: ['tabular-nums'] }}>{phone} · Profile ›</Text>
               </View>
-            </PressableScale>
-            {/* The same assistant as every other screen, told whose chat this
-                is — so "reply to her" or "book a visit tomorrow" needs no name. */}
-            <PressableScale onPress={() => setAiOpen(true)} style={{ height: 34, paddingHorizontal: 10, borderRadius: 11, backgroundColor: '#fff', flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <Ionicons name="sparkles" size={14} color={COLORS.purple600} />
-              <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 12, color: COLORS.purple600 }}>Ask AI</Text>
             </PressableScale>
             <PressableScale onPress={() => Linking.openURL(`tel:${phone}`)} style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}>
               <Ionicons name="call-outline" size={16} color="#fff" />

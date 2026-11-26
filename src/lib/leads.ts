@@ -148,6 +148,10 @@ export const leadApi = {
    *  patch like this never needs to resend the rest of the record. */
   scheduleFollowUp: (id: string, followUpAt: string | null) =>
     api.put<Lead>(`/leads/${id}`, { followUpAt }).then((r) => r.data),
+  /** When they need the storage from — the date the booking screen starts on.
+   *  The server writes "Needs storage from …" to the lead's activity. */
+  setStorageStart: (id: string, storageStartAt: string | null) =>
+    api.put<Lead>(`/leads/${id}`, { storageStartAt }).then((r) => r.data),
   scheduleSiteVisit: (id: string, siteVisitAt: string | null) =>
     api.put<Lead>(`/leads/${id}`, { siteVisitAt }).then((r) => r.data),
   /** Admin only — PUT /leads/:id treats a sales rep's own owner field as

@@ -6,7 +6,9 @@ import { StatusBar } from 'expo-status-bar'
 import Constants, { ExecutionEnvironment } from 'expo-constants'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context'
-import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query'
+import { focusManager } from '@tanstack/react-query'
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
+import { queryClient, persister, shouldSaveQuery, CACHE_MAX_AGE } from '../src/lib/queryClient'
 import * as SplashScreen from 'expo-splash-screen'
 // The 2Capacity look: Outfit for headings, Manrope for text.
 import { useFonts as useOutfit, Outfit_500Medium, Outfit_600SemiBold } from '@expo-google-fonts/outfit'
@@ -29,10 +31,6 @@ function loadPushNotifications() {
 }
 
 SplashScreen.preventAutoHideAsync().catch(() => { })
-
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, staleTime: 30_000 } },
-})
 
 // React Native has no window focus event, so React Query never knew the app
 // had come back from the background: chats and lists kept showing whatever
@@ -60,15 +58,13 @@ function RouteGuard({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isLoading) return
-    // The tabs, plus the two full screens pushed over them from any tab.
-    const inAuthGroup = ['(tabs)', 'person', 'customers', 'book', 'book-lead'].includes(segments[0] as string)
+    // The tabs, plus the full screens pushed over them from any tab.
+    const inAuthGroup = ['(tabs)', 'person', 'book', 'units'].includes(segments[0] as string)
     if (!isSignedIn && inAuthGroup) {
       router.replace('/login')
     } else if (isSignedIn && !inAuthGroup) {
-      // Same landing tab as (tabs)/_layout.tsx's own initialRouteName —
-      // this was still sending everyone to /whatsapp, a leftover from
-      // before the Home/Overview dashboard existed.
-      router.replace('/ai')
+      // Same landing tab as (tabs)/_layout.tsx's own initialRouteName.
+      router.replace('/leads')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSignedIn, isLoading, segments.join('/')])
@@ -219,7 +215,10 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-        <QueryClientProvider client={queryClient}>
+        <PersistQueryClientProvider
+          client={queryClient}
+          persistOptions={{ persister, maxAge: CACHE_MAX_AGE, buster: 'v1', dehydrateOptions: { shouldDehydrateQuery: shouldSaveQuery } }}
+        >
           <AuthProvider>
             <RouteGuard>
               <PushIntegration />
@@ -229,13 +228,12 @@ export default function RootLayout() {
                 <Stack.Screen name="login" />
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen name="person" />
-                <Stack.Screen name="customers" />
                 <Stack.Screen name="book" />
-                <Stack.Screen name="book-lead" />
+                <Stack.Screen name="units" />
               </Stack>
             </RouteGuard>
           </AuthProvider>
-        </QueryClientProvider>
+        </PersistQueryClientProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   )

@@ -45,8 +45,14 @@ async function deleteStorageItem(key: string): Promise<void> {
 
 export const api = axios.create({ baseURL: API_BASE_URL })
 
+/** The token, read from secure storage once and then kept in memory —
+ *  reading the Keystore/Keychain on every single request was a noticeable
+ *  wait in front of each one. `undefined` = not read yet. */
+let tokenInMemory: string | null | undefined
+
 api.interceptors.request.use(async (config) => {
-  const token = await getStorageItem(TOKEN_KEY)
+  if (tokenInMemory === undefined) tokenInMemory = await getStorageItem(TOKEN_KEY)
+  const token = tokenInMemory
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
 })
@@ -76,7 +82,8 @@ export function apiError(err: unknown): string {
 }
 
 export async function getStoredToken(): Promise<string | null> {
-  return getStorageItem(TOKEN_KEY)
+  if (tokenInMemory === undefined) tokenInMemory = await getStorageItem(TOKEN_KEY)
+  return tokenInMemory
 }
 
 export async function getStoredUser<T = unknown>(): Promise<T | null> {
@@ -85,11 +92,13 @@ export async function getStoredUser<T = unknown>(): Promise<T | null> {
 }
 
 export async function storeSession(token: string, user: unknown) {
+  tokenInMemory = token
   await setStorageItem(TOKEN_KEY, token)
   await setStorageItem(USER_KEY, JSON.stringify(user))
 }
 
 export async function clearSession() {
+  tokenInMemory = null
   await deleteStorageItem(TOKEN_KEY)
   await deleteStorageItem(USER_KEY)
 }

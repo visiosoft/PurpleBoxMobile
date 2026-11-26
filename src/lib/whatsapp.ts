@@ -128,6 +128,9 @@ export const whatsappApi = {
    *  first and grow it only if the rep actually scrolls up for history. */
   messages: (phone?: string, limit?: number) =>
     api.get<WhatsAppMsg[]>('/whatsapp/messages', { params: { ...(phone ? { phone } : {}), ...(limit ? { limit } : {}) } }).then((r) => r.data),
+  /** Older history: the `limit` messages before message `beforeId` (newest first). */
+  messagesBefore: (phone: string, beforeId: string, limit: number) =>
+    api.get<WhatsAppMsg[]>('/whatsapp/messages', { params: { phone, before: beforeId, limit } }).then((r) => r.data),
   send: (to: string, body: string) => api.post<{ ok: boolean }>('/whatsapp/send', { to, body }).then((r) => r.data),
   /** `uri` is a local file:// picked from the camera roll or camera. */
   sendMedia: (
@@ -162,6 +165,33 @@ export const whatsappApi = {
    *  never from the customer's phone. Restricted server-side to outbound
    *  messages. */
   deleteMessage: (id: string) => api.delete<WhatsAppMsg>(`/whatsapp/messages/${id}`).then((r) => r.data),
+}
+
+/** How many of the latest messages each poll of an open chat asks for. */
+export const MESSAGE_POLL_WINDOW = 30
+/** The most messages of one chat kept in memory and on the device. */
+const MESSAGE_KEEP = 1000
+
+/**
+ * Folds a freshly polled window of the latest messages into the ones this
+ * device already has, so a poll only brings what is new (and any status,
+ * edit or reaction changes on recent messages) instead of the whole thread.
+ * Both lists are newest first, as the server returns them.
+ *
+ * If the fresh window is full and does not reach back to anything saved,
+ * there may be a gap in between — then the saved copy is dropped and the
+ * window starts over, rather than showing a thread with a hole in it.
+ */
+export function mergeMessages(saved: WhatsAppMsg[] | undefined, fresh: WhatsAppMsg[], windowSize: number): WhatsAppMsg[] {
+  if (!saved?.length) return fresh
+  if (!fresh.length) return saved
+  const byId = new Map(saved.map((m) => [m._id, m]))
+  const overlaps = fresh.some((m) => byId.has(m._id))
+  if (!overlaps && fresh.length >= windowSize) return fresh
+  for (const m of fresh) byId.set(m._id, m)
+  return [...byId.values()]
+    .sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime())
+    .slice(0, MESSAGE_KEEP)
 }
 
 /** Settings → Message Templates, reused as the quick-reply library — same

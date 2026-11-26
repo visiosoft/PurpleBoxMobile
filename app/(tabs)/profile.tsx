@@ -1,11 +1,10 @@
 import { View, Text } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
-import { Ionicons } from '@expo/vector-icons'
 import { useRouter } from 'expo-router'
+import { Ionicons } from '@expo/vector-icons'
 import { useAuth } from '../../src/lib/auth'
-import { confirmAction, notify } from '../../src/lib/alert'
-import { widgetSupported, canPinWidget, pinWidget } from '../../src/lib/widget'
+import { confirmAction } from '../../src/lib/alert'
 import { COLORS, FONTS, GRADIENT_PRIMARY, GRADIENT_PRIMARY_LOCATIONS } from '../../src/lib/theme'
 import PressableScale from '../../src/components/PressableScale'
 
@@ -16,44 +15,19 @@ const ROLE_META: Record<string, { label: string; hint: string }> = {
   staff: { label: 'Staff', hint: 'You only see leads assigned to you by admin.' },
 }
 
-/**
- * Design handoff's Profile screen, minus the "Switch workspace" toggle —
- * that was a demo convenience over fake data; here the role comes from
- * the signed-in account for real, so there's nothing to switch. Search
- * Unit and Assistant aren't in the handoff's 5-tab nav at all, so they
- * live here as rows instead of being dropped, the same way the handoff
- * itself makes admin's "Lead board" a Profile row alongside its own tab.
- */
+/** Who is signed in, searching units, and signing out. Everything else lives on the
+ *  Leads, Tenants and Inbox tabs. */
 export default function ProfileTab() {
-  const router = useRouter()
   const { user, logout } = useAuth()
-  const isAdmin = user?.role === 'admin'
+  const router = useRouter()
   const role = ROLE_META[user?.role ?? ''] ?? ROLE_META.sales_rep
-
-  // The launcher's own dialog adds it; where it cannot be asked, say how.
-  function addWidget() {
-    if (canPinWidget() && pinWidget()) return
-    notify('Add the AI widget', 'Long-press an empty spot on your home screen, tap Widgets, find PurpleBox and drag "PurpleBox AI" onto the screen.')
-  }
 
   function confirmLogout() {
     confirmAction('Sign out', 'You can sign back in any time with the same account.', 'Sign out', () => logout(), { destructive: true })
   }
 
-  // Only rows that do something real: no test buttons, no "coming soon".
-  // Assigning leads lives on each chat's Owner field until it has a screen
-  // of its own that works.
   const rows: { key: string; label: string; icon: keyof typeof Ionicons.glyphMap; badge?: string; onPress: () => void }[] = [
-    { key: 'customers', label: 'Find a customer', icon: 'person-outline', onPress: () => router.push('/customers') },
-    { key: 'units', label: 'Unit prices & availability', icon: 'cube-outline', onPress: () => router.push('/units') },
-    { key: 'followups', label: 'Follow-ups', icon: 'time-outline', onPress: () => router.push('/followups') },
-    { key: 'assistant', label: 'Assistant', icon: 'sparkles-outline', onPress: () => router.push('/assistant') },
-    ...(widgetSupported ? [
-      { key: 'widget', label: 'Add the AI widget to your home screen', icon: 'apps-outline' as const, onPress: addWidget },
-    ] : []),
-    ...(isAdmin ? [
-      { key: 'board', label: 'Lead board', icon: 'grid-outline' as const, onPress: () => router.push('/board') },
-    ] : []),
+    { key: 'units', label: 'Search units', icon: 'cube-outline', onPress: () => router.push('/units') },
     { key: 'signout', label: 'Sign out', icon: 'log-out-outline', onPress: confirmLogout },
   ]
 

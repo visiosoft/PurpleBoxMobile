@@ -10,7 +10,6 @@ import { useAuth } from '../src/lib/auth'
 import { apiError } from '../src/lib/api'
 import { COLORS, FONTS, SHADOWS } from '../src/lib/theme'
 import PressableScale from '../src/components/PressableScale'
-import { AiSheet } from '../src/components/AskAiBar'
 
 /**
  * One person, whatever they are to us: the lead, the tenant, or both — and
@@ -47,7 +46,6 @@ export default function PersonScreen() {
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
   const [filter, setFilter] = useState<Filter>('all')
-  const [aiOpen, setAiOpen] = useState(false)
 
   const by = { phone: params.phone || undefined, leadId: params.leadId || undefined, customerId: params.customerId || undefined }
   const { data: p, isLoading, isError, error, refetch, isRefetching } = useQuery({
@@ -87,7 +85,6 @@ export default function PersonScreen() {
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
             <Action icon="logo-whatsapp" label="Chat" tint={COLORS.success} onPress={openChat} />
             <Action icon="call-outline" label="Call" tint={COLORS.purple600} onPress={() => Linking.openURL(`tel:+${p.phone}`)} />
-            <Action icon="sparkles-outline" label="Ask AI" tint={COLORS.purple600} onPress={() => setAiOpen(true)} />
             {/* Booked only from a lead, and only by whoever can work that lead. */}
             {!!lead && canOpenLead(lead) && (
               <Action icon="key-outline" label="Book" tint={COLORS.purple600} onPress={() => router.push({ pathname: '/book', params: { leadId: lead._id } })} />
@@ -231,17 +228,6 @@ export default function PersonScreen() {
         </ScrollView>
       )}
 
-      <AiSheet
-        visible={aiOpen}
-        onClose={() => setAiOpen(false)}
-        context={{ screen: 'Customer profile', leadId: lead?._id, phone: p?.phone, name: p?.name }}
-        suggestions={[
-          'Summarise everything with them so far',
-          'Reply to their last message',
-          'Set a follow-up for tomorrow at 11',
-          ...(p?.customer ? ['What do they owe, and send them the invoice'] : ['Quote them for what they asked']),
-        ]}
-      />
     </View>
   )
 }

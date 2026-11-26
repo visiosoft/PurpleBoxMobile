@@ -16,7 +16,8 @@ export function useNotifications() {
     staleTime: 30_000,
   })
   const { data: fu } = useQuery({
-    queryKey: ['notif-followups'],
+    // Same key as the inbox's follow-ups list: one request feeds both.
+    queryKey: ['follow-ups'],
     queryFn: () => leadApi.followUps(),
     refetchInterval: 60_000,
     staleTime: 30_000,

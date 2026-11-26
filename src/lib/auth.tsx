@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import {
   api, apiError, getStoredToken, getStoredUser, storeSession, clearSession, setUnauthorizedHandler,
 } from './api'
+import { clearLocalCache } from './queryClient'
 
 /** Matches server/src/routes/auth.js's login response exactly — this is the
  *  same account system the web app uses, same roles, same permissions. */
@@ -59,12 +60,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function login(email: string, password: string) {
     const { data } = await api.post('/auth/login', { email, password })
     await storeSession(data.token, data.user)
+    // Someone else may have used this device last.
+    await clearLocalCache()
     setToken(data.token)
     setUser(data.user)
   }
 
   async function logout() {
     await clearSession()
+    await clearLocalCache()
     setToken(null)
     setUser(null)
   }
