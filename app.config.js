@@ -2,7 +2,7 @@
 // sync: Google Play restricts READ_CALL_LOG, so the permission is stripped
 // from the merged manifest (the call-log module declares it too) and the app
 // is told not to use the feature. Sideloaded APKs keep it.
-const { withAndroidManifest } = require('expo/config-plugins')
+const { withAndroidManifest, withAppBuildGradle } = require('expo/config-plugins')
 
 const STORE_BUILD = process.env.STORE_BUILD === '1'
 const CALL_LOG = 'android.permission.READ_CALL_LOG'
@@ -26,7 +26,20 @@ function withOptionalFeatures(config) {
   })
 }
 
-module.exports = ({ config }) => withOptionalFeatures(baseConfig(config))
+// Release builds are shrunk and obfuscated by R8 (expo-build-properties in
+// app.json). Google Play also scores how well the code is optimised, and the
+// default rules file switches R8's optimisation off, so use the optimising one.
+function withR8Optimize(config) {
+  return withAppBuildGradle(config, (cfg) => {
+    cfg.modResults.contents = cfg.modResults.contents.replace(
+      'getDefaultProguardFile("proguard-android.txt")',
+      'getDefaultProguardFile("proguard-android-optimize.txt")',
+    )
+    return cfg
+  })
+}
+
+module.exports = ({ config }) => withR8Optimize(withOptionalFeatures(baseConfig(config)))
 
 function baseConfig(config) {
   if (!STORE_BUILD) return { ...config, extra: { ...config.extra, callSync: true } }
