@@ -33,6 +33,27 @@ import PressableScale from '../../../src/components/PressableScale'
 
 type PendingMedia = { uri: string; name: string; mimeType: string; kind: 'image' | 'video' | 'audio' }
 
+/* Voice notes in a form WhatsApp takes as audio.
+ *
+ * The HIGH_QUALITY preset records an MPEG-4 file on Android, and Meta reads
+ * Android's MPEG-4 as video/mp4 and refuses it ("Unsupported Audio mime type
+ * video/mp4", error 131053) — 75 voice notes failed that way from 20 to 30
+ * Nov 2026. Plain AAC (ADTS) has no container for Meta to misread. iOS's
+ * .m4a is a true audio MP4 and goes as audio/mp4; the browser records WebM,
+ * which the server repackages as Ogg/Opus. Mono and 64 kbps: it is speech. */
+const VOICE_RECORDING = {
+  ...RecordingPresets.HIGH_QUALITY,
+  extension: Platform.OS === 'android' ? '.aac' : '.m4a',
+  numberOfChannels: 1,
+  bitRate: 64000,
+  android: { outputFormat: 'aac_adts' as const, audioEncoder: 'aac' as const },
+}
+const VOICE_FILE = Platform.select({
+  android: { ext: 'aac', mimeType: 'audio/aac' },
+  web: { ext: 'webm', mimeType: 'audio/webm' },
+  default: { ext: 'm4a', mimeType: 'audio/mp4' },
+})
+
 const SCREEN_WIDTH = Dimensions.get('window').width
 const SWIPE_NAV_THRESHOLD = 70
 
@@ -97,9 +118,7 @@ export default function ChatThreadScreen() {
     return () => setActiveChat(null)
   }, [isFocused, phone])
 
-  // .m4a/AAC — the same container the server's send-media route already
-  // accepts as-is (only a browser's WebM recording needs remuxing there).
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY)
+  const recorder = useAudioRecorder(VOICE_RECORDING)
   const recorderState = useAudioRecorderState(recorder, 200)
 
   // Messages already on this device show straight away; each 3s poll then
@@ -424,9 +443,11 @@ export default function ChatThreadScreen() {
 
   async function stopRecording(send: boolean) {
     await recorder.stop()
+    // Back to playback mode, or iOS keeps routing sound to the earpiece.
+    await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {})
     const uri = recorder.uri
     if (send && uri) {
-      setPendingMedia({ uri, name: `voice-${Date.now()}.m4a`, mimeType: 'audio/m4a', kind: 'audio' })
+      setPendingMedia({ uri, name: `voice-${Date.now()}.${VOICE_FILE.ext}`, mimeType: VOICE_FILE.mimeType, kind: 'audio' })
     }
   }
 

@@ -1,3 +1,4 @@
+import { Platform } from 'react-native'
 import { api } from './api'
 
 /**
@@ -95,6 +96,18 @@ export type WhatsAppConversation = {
 
 export type OwnerTab = 'all' | 'mine' | 'tenants' | 'unassigned' | 'waiting' | 'quiet'
 
+function postMedia(form: FormData, onUploadProgress?: (pct: number) => void) {
+  return api
+    .post('/whatsapp/send-media', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (e) => {
+        if (!e.total || !onUploadProgress) return
+        onUploadProgress(Math.min(99, Math.round((e.loaded / e.total) * 100)))
+      },
+    })
+    .then((r) => r.data)
+}
+
 export const whatsappApi = {
   conversations: (opts: { q?: string; phone?: string; limit?: number; owner?: string } = {}) =>
     api
@@ -139,21 +152,29 @@ export const whatsappApi = {
     caption: string,
     onUploadProgress?: (pct: number) => void,
   ) => {
+    if (Platform.OS === 'web') return whatsappApi.sendMediaWeb(to, file, caption, onUploadProgress)
     const form = new FormData()
     form.append('to', to)
     // React Native's FormData accepts this shape for a file part; axios
     // ships it as multipart/form-data the same way a web <input> would.
     form.append('file', { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob)
     if (caption) form.append('caption', caption)
-    return api
-      .post('/whatsapp/send-media', form, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        onUploadProgress: (e) => {
-          if (!e.total || !onUploadProgress) return
-          onUploadProgress(Math.min(99, Math.round((e.loaded / e.total) * 100)))
-        },
-      })
-      .then((r) => r.data)
+    return postMedia(form, onUploadProgress)
+  },
+  /** The browser has no such {uri} file part: it has to send the bytes, so a
+   *  voice note recorded there (a blob: URL) is read back and attached whole. */
+  sendMediaWeb: async (
+    to: string,
+    file: { uri: string; name: string; mimeType: string },
+    caption: string,
+    onUploadProgress?: (pct: number) => void,
+  ) => {
+    const blob = await (await fetch(file.uri)).blob()
+    const form = new FormData()
+    form.append('to', to)
+    form.append('file', new File([blob], file.name, { type: blob.type || file.mimeType }))
+    if (caption) form.append('caption', caption)
+    return postMedia(form, onUploadProgress)
   },
   /** `templateId` is a MessageTemplate _id — the server resolves its body
    *  (or its location/media, for a location or video quick reply) and sends
