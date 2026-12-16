@@ -1,4 +1,5 @@
 import { Modal, View, Text, Pressable } from 'react-native'
+import PressableScale from '../PressableScale'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { COLORS, FONTS } from '../../lib/theme'
@@ -33,12 +34,12 @@ export default function AttachSheet({ visible, hide, onPick, onClose }: {
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 8, rowGap: 18, paddingTop: 6 }}>
             {tiles.map((t) => (
-              <Pressable
-                key={t.key}
+              <View key={t.key} style={{ width: '25%', alignItems: 'center' }}>
+              <PressableScale
                 onPress={() => { onClose(); onPick(t.key) }}
                 accessibilityRole="button"
                 accessibilityLabel={t.label}
-                style={({ pressed }) => ({ width: '25%', alignItems: 'center', gap: 8, opacity: pressed ? 0.6 : 1 })}
+                style={{ width: '100%', alignItems: 'center', gap: 8 }}
               >
                 <View style={{ width: 60, height: 44, borderRadius: 22, backgroundColor: COLORS.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
                   <Ionicons name={t.icon} size={24} color={t.color} />
@@ -46,7 +47,8 @@ export default function AttachSheet({ visible, hide, onPick, onClose }: {
                 <Text numberOfLines={2} style={{ fontFamily: FONTS.bodyMedium, fontSize: 12, lineHeight: 16, color: COLORS.ink2, textAlign: 'center', paddingHorizontal: 2 }}>
                   {t.label}
                 </Text>
-              </Pressable>
+              </PressableScale>
+              </View>
             ))}
           </View>
         </Pressable>

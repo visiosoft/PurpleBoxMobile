@@ -1,4 +1,5 @@
 import { View, Text, Pressable, ScrollView } from 'react-native'
+import PressableScale from './PressableScale'
 import { Ionicons } from '@expo/vector-icons'
 import { useRouter } from 'expo-router'
 import { useAuth } from '../lib/auth'
@@ -35,21 +36,20 @@ export function HeaderIconButton({ icon, label, onPress, active, dot }: {
   icon: IconName; label: string; onPress: () => void; active?: boolean; dot?: boolean
 }) {
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={4}
-      style={({ pressed }) => ({
+      style={{
         width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
-        backgroundColor: active ? COLORS.purple100 : 'transparent', opacity: pressed ? 0.6 : 1,
-      })}
+        backgroundColor: active ? COLORS.purple100 : 'transparent' }}
     >
       <Ionicons name={icon} size={22} color={active ? COLORS.purple600 : COLORS.ink} />
       {dot && (
         <View style={{ position: 'absolute', top: 7, right: 7, width: 9, height: 9, borderRadius: 5, backgroundColor: COLORS.purple600, borderWidth: 1.5, borderColor: COLORS.white }} />
       )}
-    </Pressable>
+    </PressableScale>
   )
 }
 

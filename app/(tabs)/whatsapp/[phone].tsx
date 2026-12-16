@@ -592,17 +592,17 @@ export default function ChatThreadScreen() {
             >
               <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: meta.dot }} />
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 9.5, letterSpacing: 0.5, textTransform: 'uppercase', color: COLORS.ink4 }}>Status</Text>
+                <Text numberOfLines={1} style={{ fontFamily: FONTS.bodyBold, fontSize: 9.5, letterSpacing: 0.3, textTransform: 'uppercase', color: COLORS.ink4 }}>Status</Text>
                 <Text numberOfLines={1} style={{ marginTop: 1, fontFamily: FONTS.bodyBold, fontSize: 12.5, color: COLORS.ink }}>{meta.label}</Text>
               </View>
             </PressableScale>
             <PressableScale
               onPress={() => setFollowUpOpen(true)}
-              style={{ flex: 1, minWidth: 0, height: 40, borderRadius: 13, borderWidth: 1, borderColor: 'rgba(31,31,31,0.2)', backgroundColor: COLORS.purple50, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 11 }}
+              style={{ flex: 1, minWidth: 0, height: 40, borderRadius: 13, borderWidth: 1, borderColor: COLORS.purple200, backgroundColor: COLORS.purple50, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9 }}
             >
               <Ionicons name="calendar-outline" size={15} color={COLORS.purple600} />
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 9.5, letterSpacing: 0.5, textTransform: 'uppercase', color: COLORS.purple400 }}>Follow-up</Text>
+                <Text numberOfLines={1} style={{ fontFamily: FONTS.bodyBold, fontSize: 9.5, letterSpacing: 0.3, textTransform: 'uppercase', color: COLORS.purple400 }}>Follow-up</Text>
                 <Text numberOfLines={1} style={{ marginTop: 1, fontFamily: FONTS.bodyBold, fontSize: 12.5, color: COLORS.purple600 }}>
                   {lead.followUpAt ? new Date(lead.followUpAt).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Set date'}
                 </Text>
@@ -612,11 +612,11 @@ export default function ChatThreadScreen() {
                 in the chat — not only by way of a status change. */}
             <PressableScale
               onPress={() => setSiteVisitOpen(true)}
-              style={{ flex: 1, minWidth: 0, height: 40, borderRadius: 13, borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.surfaceAlt, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 11 }}
+              style={{ flex: 1, minWidth: 0, height: 40, borderRadius: 13, borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.surfaceAlt, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9 }}
             >
               <Ionicons name="location-outline" size={15} color={COLORS.ink3} />
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 9.5, letterSpacing: 0.5, textTransform: 'uppercase', color: COLORS.ink4 }}>Visit</Text>
+                <Text numberOfLines={1} style={{ fontFamily: FONTS.bodyBold, fontSize: 9.5, letterSpacing: 0.3, textTransform: 'uppercase', color: COLORS.ink4 }}>Visit</Text>
                 <Text numberOfLines={1} style={{ marginTop: 1, fontFamily: FONTS.bodyBold, fontSize: 12.5, color: COLORS.ink }}>
                   {lead.siteVisitAt && new Date(lead.siteVisitAt).getTime() > openedAt - 86400_000
                     ? new Date(lead.siteVisitAt).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })

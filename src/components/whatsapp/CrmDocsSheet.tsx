@@ -1,4 +1,5 @@
 import { Modal, View, Text, Pressable, ScrollView, ActivityIndicator } from 'react-native'
+import PressableScale from '../PressableScale'
 import { useQuery } from '@tanstack/react-query'
 import { Ionicons } from '@expo/vector-icons'
 import { whatsappApi, type ChatDocument } from '../../lib/whatsapp'
@@ -17,13 +18,12 @@ export default function CrmDocsSheet({ visible, phone, onSelect, onClose }: {
   const contracts = docs.data?.contracts ?? []
 
   const row = (kind: 'quote' | 'contract', d: ChatDocument) => (
-    <Pressable
+    <PressableScale
       key={`${kind}-${d._id}`}
       onPress={() => { onClose(); onSelect(kind, d) }}
-      style={({ pressed }) => ({
+      style={{
         flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, marginBottom: 8, borderRadius: 14,
-        borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.white, opacity: pressed ? 0.6 : 1,
-      })}
+        borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.white }}
     >
       <View style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: COLORS.purple100, alignItems: 'center', justifyContent: 'center' }}>
         <Ionicons name="document-text-outline" size={20} color={COLORS.purple600} />
@@ -37,7 +37,7 @@ export default function CrmDocsSheet({ visible, phone, onSelect, onClose }: {
         </Text>
       </View>
       <Ionicons name="send" size={16} color={COLORS.purple600} />
-    </Pressable>
+    </PressableScale>
   )
 
   return (

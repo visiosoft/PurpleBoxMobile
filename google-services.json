@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "33305008542",
+    "project_id": "purplebox-storage-b1cab",
+    "storage_bucket": "purplebox-storage-b1cab.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:33305008542:android:f1cebf433f378bdcba1e8f",
+        "android_client_info": {
+          "package_name": "ae.purplebox.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBWT7g7bDdYmRtsqHSHWDn2bcGtKSxEc-U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

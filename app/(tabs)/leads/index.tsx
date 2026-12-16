@@ -1,4 +1,5 @@
 import { useEffect, useState, memo, useCallback } from 'react'
+import PressableScale from '../../../src/components/PressableScale'
 import { View, Text, TextInput, FlatList, Pressable, ActivityIndicator, Linking, Platform } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useRouter } from 'expo-router'
@@ -337,19 +338,18 @@ function Chip({ label, active, onPress, icon }: {
   label: string; active: boolean; onPress: () => void; icon?: keyof typeof Ionicons.glyphMap
 }) {
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
-      style={({ pressed }) => ({
+      style={{
         height: 36, paddingHorizontal: 14, borderRadius: 999, flexDirection: 'row', alignItems: 'center', gap: 6,
         borderWidth: 1, borderColor: active ? COLORS.purple600 : COLORS.line,
-        backgroundColor: active ? COLORS.purple600 : COLORS.white, opacity: pressed ? 0.75 : 1,
-      })}
+        backgroundColor: active ? COLORS.purple600 : COLORS.white }}
     >
       {icon && <Ionicons name={icon} size={15} color={active ? COLORS.white : COLORS.ink} />}
       <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 14, color: active ? COLORS.white : COLORS.ink }}>{label}</Text>
-    </Pressable>
+    </PressableScale>
   )
 }
 
@@ -370,11 +370,11 @@ const LeadRow = memo(function LeadRow({ lead, onOpen, onChat }: { lead: Lead; on
   const d = leadDate(lead)
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: COLORS.line }}>
-      <Pressable
+      <PressableScale
         onPress={onOpen}
         accessibilityRole="button"
         accessibilityLabel={`${name}, ${meta.label}`}
-        style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, opacity: pressed ? 0.6 : 1 })}
+        style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 }}
       >
         <View style={{ width: 44, height: 44, borderRadius: 999, backgroundColor: COLORS.purple100, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ fontFamily: FONTS.display, fontSize: 17, color: COLORS.purple600 }}>{name.slice(0, 1).toUpperCase()}</Text>
@@ -388,7 +388,7 @@ const LeadRow = memo(function LeadRow({ lead, onOpen, onChat }: { lead: Lead; on
             </Text>
           </View>
         </View>
-      </Pressable>
+      </PressableScale>
       <RoundButton
         icon="call-outline"
         label={`Call ${name}`}
@@ -405,13 +405,13 @@ function RoundButton({ icon, label, bg, fg, onPress }: {
   icon: keyof typeof Ionicons.glyphMap; label: string; bg: string; fg: string; onPress: () => void
 }) {
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 999, backgroundColor: bg, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}
+      style={{ width: 44, height: 44, borderRadius: 999, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}
     >
       <Ionicons name={icon} size={20} color={fg} />
-    </Pressable>
+    </PressableScale>
   )
 }

@@ -2,7 +2,7 @@
 // sync: Google Play restricts READ_CALL_LOG, so the permission is stripped
 // from the merged manifest (the call-log module declares it too) and the app
 // is told not to use the feature. Sideloaded APKs keep it.
-const { withAndroidManifest, withAppBuildGradle } = require('expo/config-plugins')
+const { withAndroidManifest, withAppBuildGradle, withGradleProperties } = require('expo/config-plugins')
 
 const STORE_BUILD = process.env.STORE_BUILD === '1'
 const CALL_LOG = 'android.permission.READ_CALL_LOG'
@@ -39,7 +39,22 @@ function withR8Optimize(config) {
   })
 }
 
-module.exports = ({ config }) => withR8Optimize(withOptionalFeatures(baseConfig(config)))
+// R8 runs out of Metaspace on this app with the template's 2 GB / 512 MB
+// Gradle heap, and `expo prebuild` rewrites gradle.properties, so the larger
+// limits live here rather than in the generated android/ folder.
+const GRADLE_JVM_ARGS = '-Xmx4096m -XX:MaxMetaspaceSize=1024m'
+
+function withGradleMemory(config) {
+  return withGradleProperties(config, (cfg) => {
+    const props = cfg.modResults
+    const existing = props.find((p) => p.type === 'property' && p.key === 'org.gradle.jvmargs')
+    if (existing) existing.value = GRADLE_JVM_ARGS
+    else props.push({ type: 'property', key: 'org.gradle.jvmargs', value: GRADLE_JVM_ARGS })
+    return cfg
+  })
+}
+
+module.exports = ({ config }) => withGradleMemory(withR8Optimize(withOptionalFeatures(baseConfig(config))))
 
 function baseConfig(config) {
   if (!STORE_BUILD) return { ...config, extra: { ...config.extra, callSync: true } }
