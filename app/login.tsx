@@ -86,13 +86,13 @@ export default function Login() {
               editable={!submitting}
               style={{
                 height: 50, borderRadius: 16, paddingHorizontal: 16, marginBottom: 14,
-                backgroundColor: COLORS.paper, fontFamily: FONTS.body, fontSize: 15.5, color: COLORS.ink,
+                backgroundColor: COLORS.surfaceAlt, fontFamily: FONTS.body, fontSize: 15.5, color: COLORS.ink,
               }}
             />
 
             <Text style={{ fontFamily: FONTS.bodyMedium, fontSize: 13, color: COLORS.muted, marginBottom: 6 }}>Password</Text>
             <View
-              style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 16, marginBottom: 4, backgroundColor: COLORS.paper }}
+              style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 16, marginBottom: 4, backgroundColor: COLORS.surfaceAlt }}
             >
               <TextInput
                 value={password}

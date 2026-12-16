@@ -179,6 +179,14 @@ export const whatsappApi = {
   /** `templateId` is a MessageTemplate _id — the server resolves its body
    *  (or its location/media, for a location or video quick reply) and sends
    *  it, exactly like the web console's send-quick-reply button. */
+  /** This person's own quotes and contracts, as the web chat's Documents list
+   *  shows them (GET /whatsapp/documents). */
+  documents: (phone: string) =>
+    api.get<{ quotes: ChatDocument[]; contracts: ChatDocument[] }>('/whatsapp/documents', { params: { phone } }).then((r) => r.data),
+  /** The server renders the quote or contract PDF and sends it into the chat.
+   *  Sending a quote also marks it Sent, as on the web. */
+  sendDocument: (to: string, kind: 'quote' | 'contract', id: string) =>
+    api.post<{ ok: boolean; filename: string }>('/whatsapp/send-document', { to, kind, id }, { timeout: 90_000 }).then((r) => r.data),
   sendQuickReply: (to: string, templateId: string) =>
     api.post('/whatsapp/send-quick-reply', { to, templateId }).then((r) => r.data),
   /** Meta has no unsend endpoint — this only removes a message we sent from
@@ -213,6 +221,11 @@ export function mergeMessages(saved: WhatsAppMsg[] | undefined, fresh: WhatsAppM
   return [...byId.values()]
     .sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime())
     .slice(0, MESSAGE_KEEP)
+}
+
+export type ChatDocument = {
+  _id: string; number: string; status: string; total?: number; createdAt: string
+  startDate?: string; endDate?: string; units: string[]
 }
 
 /** Settings → Message Templates, reused as the quick-reply library — same

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useMemo, useCallback, memo } from 'react'
 import {
-  View, Text, TextInput, FlatList, Pressable, ActivityIndicator, Alert,
+  View, Text, TextInput, FlatList, Pressable, ActivityIndicator,
   KeyboardAvoidingView, Platform, Image, Linking, Animated, PanResponder, Dimensions,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -8,6 +8,7 @@ import { useLocalSearchParams, useRouter, Stack, useIsFocused } from 'expo-route
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
+import * as DocumentPicker from 'expo-document-picker'
 import {
   useAudioRecorder, useAudioRecorderState, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync,
 } from 'expo-audio'
@@ -26,12 +27,14 @@ import ScoreSheet from '../../../src/components/whatsapp/ScoreSheet'
 import PickerSheet from '../../../src/components/PickerSheet'
 import FollowUpSheet from '../../../src/components/FollowUpSheet'
 import QuickRepliesSheet from '../../../src/components/whatsapp/QuickRepliesSheet'
+import AttachSheet, { type AttachChoice } from '../../../src/components/whatsapp/AttachSheet'
+import CrmDocsSheet from '../../../src/components/whatsapp/CrmDocsSheet'
 import UnitSizeSheet from '../../../src/components/UnitSizeSheet'
 import LostReasonSheet from '../../../src/components/LostReasonSheet'
 import ContactedNoteSheet from '../../../src/components/ContactedNoteSheet'
 import PressableScale from '../../../src/components/PressableScale'
 
-type PendingMedia = { uri: string; name: string; mimeType: string; kind: 'image' | 'video' | 'audio' }
+type PendingMedia = { uri: string; name: string; mimeType: string; kind: 'image' | 'video' | 'audio' | 'document' }
 
 /* Voice notes in a form WhatsApp takes as audio.
  *
@@ -97,6 +100,9 @@ export default function ChatThreadScreen() {
   const [statusOpen, setStatusOpen] = useState(false)
   const [followUpOpen, setFollowUpOpen] = useState(false)
   const [quickRepliesOpen, setQuickRepliesOpen] = useState(false)
+  const [attachOpen, setAttachOpen] = useState(false)
+  const [locationsOpen, setLocationsOpen] = useState(false)
+  const [docsOpen, setDocsOpen] = useState(false)
   const [unitSizeOpen, setUnitSizeOpen] = useState(false)
   const [lostOpen, setLostOpen] = useState(false)
   // When this chat was opened — "is the visit still ahead" is read against it.
@@ -384,6 +390,15 @@ export default function ChatThreadScreen() {
     onError: (e) => setSendErr(apiError(e)),
   })
 
+  const sendDocument = useMutation({
+    mutationFn: (d: { kind: 'quote' | 'contract'; id: string }) => whatsappApi.sendDocument(phone, d.kind, d.id),
+    onSuccess: (_r, d) => {
+      setSendErr(''); invalidate(); clearFollowUpIfDue(); autoMarkContactAttempted()
+      if (d.kind === 'quote') queryClient.invalidateQueries({ queryKey: ['quotes'] })
+    },
+    onError: (e) => setSendErr(apiError(e)),
+  })
+
   const deleteMessage = useMutation({
     mutationFn: (id: string) => whatsappApi.deleteMessage(id),
     onSuccess: invalidate,
@@ -399,7 +414,7 @@ export default function ChatThreadScreen() {
     )
   }, [deleteMessage])
 
-  const sending = sendText.isPending || sendMedia.isPending
+  const sending = sendText.isPending || sendMedia.isPending || sendDocument.isPending
   const hasMoreHistory = !reachedStart && messages.length > 0
 
   const loadMoreHistory = useCallback(async () => {
@@ -471,17 +486,23 @@ export default function ChatThreadScreen() {
     })
   }
 
-  function pickMedia() {
-    // Alert.alert's multi-button action sheet is a no-op on web (react-native-web
-    // stubs it out entirely), and a native camera capture sheet doesn't really
-    // exist on web either — so web goes straight to the one picker that works
-    // everywhere, the library/file picker.
-    if (Platform.OS === 'web') { launchPicker('library'); return }
-    Alert.alert('Attach', undefined, [
-      { text: 'Photo Library', onPress: () => launchPicker('library') },
-      { text: 'Camera', onPress: () => launchPicker('camera') },
-      { text: 'Cancel', style: 'cancel' },
-    ])
+  async function pickDocument() {
+    const result = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: false })
+    if (result.canceled || !result.assets?.[0]) return
+    const asset = result.assets[0]
+    setPendingMedia({ uri: asset.uri, name: asset.name || `file-${Date.now()}`, mimeType: asset.mimeType || 'application/octet-stream', kind: 'document' })
+  }
+
+  function onAttach(choice: AttachChoice) {
+    // Opening a picker straight from a closing Modal can be swallowed on iOS,
+    // so each waits for the sheet's slide-out.
+    const later = (fn: () => void) => setTimeout(fn, Platform.OS === 'ios' ? 350 : 0)
+    if (choice === 'photos') later(() => launchPicker('library'))
+    else if (choice === 'camera') later(() => launchPicker('camera'))
+    else if (choice === 'document') later(pickDocument)
+    else if (choice === 'location') setLocationsOpen(true)
+    else if (choice === 'crm') setDocsOpen(true)
+    else if (choice === 'quick') setQuickRepliesOpen(true)
   }
 
   const meta = lead ? statusMeta(lead.status) : null
@@ -711,13 +732,15 @@ export default function ChatThreadScreen() {
               <Image source={{ uri: pendingMedia.uri }} style={{ width: 48, height: 48, borderRadius: 8 }} />
             ) : (
               <View style={{ width: 48, height: 48, borderRadius: 8, backgroundColor: 'rgba(31,31,31,0.08)', alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name={pendingMedia.kind === 'audio' ? 'mic' : 'videocam'} size={20} color={COLORS.brandDark} />
+                <Ionicons name={pendingMedia.kind === 'audio' ? 'mic' : pendingMedia.kind === 'document' ? 'document-outline' : 'videocam'} size={20} color={COLORS.brandDark} />
               </View>
             )}
             <Text style={{ flex: 1, fontFamily: FONTS.body, fontSize: 12, color: COLORS.muted }}>
               {uploadPct != null
                 ? `Uploading… ${uploadPct}%`
-                : pendingMedia.kind === 'audio' ? 'Voice message ready to send' : 'Ready to send — add a caption or send as-is'}
+                : pendingMedia.kind === 'audio' ? 'Voice message ready to send'
+                  : pendingMedia.kind === 'document' ? `${pendingMedia.name} — add a caption or send as-is`
+                    : 'Ready to send — add a caption or send as-is'}
             </Text>
             {uploadPct == null && (
               <Pressable onPress={() => setPendingMedia(null)} hitSlop={8}>
@@ -751,21 +774,13 @@ export default function ChatThreadScreen() {
         ) : (
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 12 }}>
             <PressableScale
-              onPress={pickMedia}
+              onPress={() => setAttachOpen(true)}
               disabled={sending}
+              accessibilityLabel="Attach"
               style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}
             >
               <Ionicons name="add" size={22} color={COLORS.brand} />
             </PressableScale>
-            {!!leadId && (
-              <PressableScale
-                onPress={() => setQuickRepliesOpen(true)}
-                disabled={sending}
-                style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}
-              >
-                <Ionicons name="flash-outline" size={20} color={COLORS.brand} />
-              </PressableScale>
-            )}
             {!!leadId && (
               <PressableScale
                 onPress={() => draftReply.mutate()}
@@ -813,6 +828,37 @@ export default function ChatThreadScreen() {
         )}
       </KeyboardAvoidingView>
 
+      <AttachSheet
+        visible={attachOpen}
+        hide={Platform.OS === 'web' ? ['camera'] : undefined}
+        onPick={onAttach}
+        onClose={() => setAttachOpen(false)}
+      />
+      <QuickRepliesSheet
+        visible={quickRepliesOpen}
+        onSelect={(t: MessageTemplate) => sendQuickReply.mutate(t._id)}
+        onClose={() => setQuickRepliesOpen(false)}
+      />
+      <QuickRepliesSheet
+        visible={locationsOpen}
+        locationsOnly
+        onSelect={(t: MessageTemplate) => sendQuickReply.mutate(t._id)}
+        onClose={() => setLocationsOpen(false)}
+      />
+      <CrmDocsSheet
+        visible={docsOpen}
+        phone={phone}
+        onClose={() => setDocsOpen(false)}
+        onSelect={(kind, d) => confirmAction(
+          `Send ${d.number} to ${name || phone}?`,
+          kind === 'quote'
+            ? 'The quote goes to the customer on WhatsApp as a PDF, and is marked Sent.'
+            : 'The contract goes to the customer on WhatsApp as a PDF.',
+          'Send',
+          () => sendDocument.mutate({ kind, id: d._id }),
+        )}
+      />
+
       {!!leadId && (
         <>
           <ScoreSheet leadId={leadId} leadName={name || phone} visible={scoreOpen} onClose={() => setScoreOpen(false)} />
@@ -854,11 +900,6 @@ export default function ChatThreadScreen() {
             onSave={(note) => finishContacted(note, false)}
             onScheduleVisit={(note) => finishContacted(note, true)}
             onClose={() => setContactedNoteOpen(false)}
-          />
-          <QuickRepliesSheet
-            visible={quickRepliesOpen}
-            onSelect={(t: MessageTemplate) => sendQuickReply.mutate(t._id)}
-            onClose={() => setQuickRepliesOpen(false)}
           />
           {!!lead && (
             <UnitSizeSheet

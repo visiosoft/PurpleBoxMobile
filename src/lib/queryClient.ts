@@ -28,7 +28,7 @@ export const queryClient = new QueryClient({
 })
 
 /** Answers worked out on demand (AI suggestions) are not worth keeping. */
-const NOT_SAVED = new Set(['suggest-lost-reason', 'book-init', 'flow-contract'])
+const NOT_SAVED = new Set(['suggest-lost-reason', 'book-init', 'flow-contract', 'plan-preview', 'customers-search'])
 
 export function shouldSaveQuery(query: Query) {
   return defaultShouldDehydrateQuery(query) && !NOT_SAVED.has(String(query.queryKey[0]))

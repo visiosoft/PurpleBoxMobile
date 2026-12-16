@@ -166,7 +166,7 @@ function firstTime(response: Notifications.NotificationResponse): boolean {
 /**
  * The notification that started the app from closed, if any, and not yet
  * acted on. Read once the person is signed in, so the startup redirect to
- * Leads cannot win the race and leave them on the wrong screen.
+ * the Inbox cannot win the race and leave them on the wrong screen.
  */
 export async function takeLaunchTarget(): Promise<ChatTarget | 'inbox' | null> {
   if (Platform.OS === 'web') return null

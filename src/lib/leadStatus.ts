@@ -16,10 +16,10 @@ export const LEAD_STATUS_FLOW: { value: LeadStatus; label: string }[] = [
 ]
 
 const TONE: Record<string, { bg: string; fg: string }> = {
-  blue: { bg: '#DBEAFE', fg: '#1D4ED8' },
+  blue: { bg: '#EEF1F6', fg: '#46536A' },
   amber: { bg: COLORS.warnBg, fg: COLORS.warn },
   purple: { bg: COLORS.brandTint, fg: COLORS.brandDark },
-  gray: { bg: '#F3F4F6', fg: '#6B7280' },
+  gray: { bg: '#F7F5FC', fg: '#645E79' },
   green: { bg: COLORS.goodBg, fg: COLORS.good },
   red: { bg: COLORS.badBg, fg: COLORS.bad },
 }
@@ -59,21 +59,20 @@ export function statusTone(s: string): { bg: string; fg: string } {
   return TONE[STATUS_TONE[s] ?? 'gray']
 }
 
-/** Design-handoff status badge look (pastel bg / dark text / saturated
- *  dot) re-keyed onto the real 9 backend statuses — the handoff's own
- *  7-stage demo pipeline ('interested', 'negotiating', ...) doesn't exist
- *  server-side, so its hex values are kept but mapped onto LEAD_STATUS_FLOW
- *  instead of the prototype's fictional keys. */
+/** Badge look for each of the 9 backend statuses: soft background, dark
+ *  text, and the dot shown next to a lead's stage in the Leads list. */
 const STATUS_META: Record<string, { bg: string; text: string; dot: string }> = {
-  new: { bg: '#E8EEFF', text: '#2947C9', dot: '#3B5BFF' },
-  contact_attempted: { bg: '#FFEEDD', text: '#B45309', dot: '#F97316' },
-  contacted: { bg: '#F3EAFF', text: '#6B2BC9', dot: '#8B5CF6' },
-  site_visit_scheduled: { bg: '#E9EAFF', text: '#3A2BC9', dot: '#4F46E5' },
-  follow_up_scheduled: { bg: '#FFEEDD', text: '#B45309', dot: '#F97316' },
-  quotation_sent: { bg: '#FFF7D6', text: '#8A6D00', dot: '#EAB308' },
-  won: { bg: '#DEF7E6', text: '#0F7A4A', dot: '#22C55E' },
-  lost: { bg: '#F1EFF3', text: '#6B6473', dot: '#9CA3AF' },
-  already_customer: { bg: '#DDF4F7', text: '#0E7490', dot: '#22D3EE' },
+  // The redesign's tones: hot for fresh leads, warm while chasing, brand once
+  // talking, cold for a quote out, success / muted for the outcome.
+  new: { bg: '#FFF0E6', text: '#B93F0B', dot: '#B93F0B' },
+  contact_attempted: { bg: '#FFF6DC', text: '#8A5A00', dot: '#C98A00' },
+  contacted: { bg: '#EFEBFC', text: '#4B2C9F', dot: '#4B2C9F' },
+  site_visit_scheduled: { bg: '#EFEBFC', text: '#4B2C9F', dot: '#6A4FC0' },
+  follow_up_scheduled: { bg: '#FFF6DC', text: '#8A5A00', dot: '#C98A00' },
+  quotation_sent: { bg: '#EEF1F6', text: '#46536A', dot: '#46536A' },
+  won: { bg: '#E7F6ED', text: '#147A3D', dot: '#147A3D' },
+  lost: { bg: '#F7F5FC', text: '#645E79', dot: '#645E79' },
+  already_customer: { bg: '#E7F6ED', text: '#147A3D', dot: '#147A3D' },
 }
 
 export function statusMeta(s: string): { label: string; bg: string; text: string; dot: string } {

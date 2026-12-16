@@ -8,16 +8,31 @@ import { Ionicons } from '@expo/vector-icons'
 import { leadApi, type Lead } from '../../../src/lib/leads'
 import { apiError } from '../../../src/lib/api'
 import { LEAD_STATUS_FLOW, statusMeta, leadDisplayName } from '../../../src/lib/leadStatus'
-import { COLORS, FONTS, RADII, SHADOWS, avatarStyle } from '../../../src/lib/theme'
-import PressableScale from '../../../src/components/PressableScale'
+import { COLORS, FONTS, RADII } from '../../../src/lib/theme'
+import { TitleRow, HeaderIconButton, FilterTiles, FilterTile, SectionLabel, type IconName } from '../../../src/components/TopBar'
 
 /**
- * Leads: search, stage, and the day (or days) they came in. Each tile has the
- * name, stage, when it was created, Call and WhatsApp; tapping it opens the
- * full profile.
+ * Leads, with the same top bar as Chat: title, search and date-filter
+ * buttons, stage tiles, then a count line and rows
+ * grouped by the day the lead came in. Each row has the name, stage and
+ * time, and round Call and WhatsApp buttons; tapping the row opens the full
+ * profile.
  */
 
-const STAGES: { value: string; label: string }[] = [{ value: 'all', label: 'All stages' }, ...LEAD_STATUS_FLOW]
+/** Chips are short; the full stage name is still on each row and profile. */
+const CHIP_LABEL: Record<string, string> = {
+  new: 'New', contact_attempted: 'Attempted', contacted: 'Contacted', site_visit_scheduled: 'Site visit',
+  follow_up_scheduled: 'Follow-up', quotation_sent: 'Quote sent', won: 'Won', lost: 'Lost',
+}
+const STAGE_ICON: Record<string, IconName> = {
+  new: 'sparkles-outline', contact_attempted: 'call-outline', contacted: 'chatbubble-ellipses-outline',
+  site_visit_scheduled: 'location-outline', follow_up_scheduled: 'alarm-outline', quotation_sent: 'document-text-outline',
+  won: 'trophy-outline', lost: 'close-circle-outline',
+}
+const STAGES: { value: string; label: string; icon: IconName }[] = [
+  { value: 'all', label: 'All', icon: 'people-outline' },
+  ...LEAD_STATUS_FLOW.map((s) => ({ value: s.value, label: CHIP_LABEL[s.value] ?? s.label, icon: STAGE_ICON[s.value] ?? 'ellipse-outline' })),
+]
 
 type DatePreset = 'any' | 'today' | 'yesterday' | 'week' | 'range'
 const DATE_PRESETS: { key: Exclude<DatePreset, 'range'>; label: string }[] = [
@@ -48,11 +63,43 @@ function dateParams(preset: DatePreset, range: { from: Date; to: Date } | null):
   return {}
 }
 
-function createdText(lead: Lead): string {
+function leadDate(lead: Lead): Date | null {
   const iso = lead.leadDateTime || lead.createdAt
-  if (!iso) return ''
-  const d = new Date(iso)
-  return `${d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+  return iso ? new Date(iso) : null
+}
+
+/** TODAY, YESTERDAY, or e.g. 12 DEC (with the year when it isn't this one). */
+function dayHeading(d: Date): string {
+  const today = new Date()
+  if (ymd(d) === ymd(today)) return 'TODAY'
+  if (ymd(d) === ymd(daysAgo(1))) return 'YESTERDAY'
+  const opts: Intl.DateTimeFormatOptions = d.getFullYear() === today.getFullYear()
+    ? { day: 'numeric', month: 'short' }
+    : { day: 'numeric', month: 'short', year: 'numeric' }
+  return d.toLocaleDateString('en-GB', opts).toUpperCase()
+}
+
+function timeText(d: Date): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+type Row = { kind: 'day'; key: string; label: string } | { kind: 'lead'; key: string; lead: Lead }
+
+/** The list as day headings followed by that day's leads, in the order the
+ *  server sent them (newest first). */
+function withDayHeadings(leads: Lead[]): Row[] {
+  const rows: Row[] = []
+  let current = ''
+  for (const lead of leads) {
+    const d = leadDate(lead)
+    const day = d ? ymd(d) : 'unknown'
+    if (day !== current) {
+      current = day
+      rows.push({ kind: 'day', key: `day-${day}-${rows.length}`, label: d ? dayHeading(d) : 'NO DATE' })
+    }
+    rows.push({ kind: 'lead', key: lead._id, lead })
+  }
+  return rows
 }
 
 export default function LeadsListScreen() {
@@ -67,6 +114,8 @@ export default function LeadsListScreen() {
   const [picking, setPicking] = useState<null | 'from' | 'to'>(null)
   const [pickedFrom, setPickedFrom] = useState<Date | null>(null)
   const [manualRefreshing, setManualRefreshing] = useState(false)
+  const [showDates, setShowDates] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(q.trim()), 250)
@@ -96,7 +145,12 @@ export default function LeadsListScreen() {
   })
 
   const leads = data?.pages.flatMap((p) => p.data) ?? []
+  const rows = withDayHeadings(leads)
   const total = data?.pages[0]?.total
+  const filtered = stage !== 'all' || !!debouncedQ || datePreset !== 'any'
+  const countLine = filtered
+    ? (total != null ? `${total} found` : '')
+    : (stats ? `${stats.total} leads · ${stats.byStatus?.contacted ?? 0} contacted` : '')
 
   // Opening it is "seen" — it drops out of the "assigned to you" alert.
   const markSeen = useCallback((leadId: string) => {
@@ -113,8 +167,10 @@ export default function LeadsListScreen() {
     router.push({ pathname: '/whatsapp/[phone]', params: { phone: lead.phoneNormalized || lead.phone, name: leadDisplayName(lead), leadId: lead._id } })
   }, [router, markSeen])
 
-  const renderLead = useCallback(({ item, index }: { item: Lead; index: number }) => (
-    <LeadTile lead={item} index={index} onOpen={() => openLead(item)} onChat={() => openChat(item)} />
+  const renderRow = useCallback(({ item }: { item: Row }) => (
+    item.kind === 'day'
+      ? <DayHeading label={item.label} />
+      : <LeadRow lead={item.lead} onOpen={() => openLead(item.lead)} onChat={() => openChat(item.lead)} />
   ), [openLead, openChat])
 
   const onRefresh = async () => {
@@ -127,67 +183,86 @@ export default function LeadsListScreen() {
     : 'Pick dates'
 
   return (
-    <View style={{ flex: 1, backgroundColor: COLORS.surfaceAlt }}>
-      <View style={{ backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: COLORS.line }}>
-        <SafeAreaView edges={['top']}>
-          <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <Text style={{ fontFamily: FONTS.display, fontSize: 26, letterSpacing: -0.5, color: COLORS.ink }}>Leads</Text>
-              {total != null && <Text style={{ fontFamily: FONTS.bodyMedium, fontSize: 12, color: COLORS.ink3 }}>{total} found</Text>}
-            </View>
+    <View style={{ flex: 1, backgroundColor: COLORS.white }}>
+      <SafeAreaView edges={['top']}>
+        <View style={{ paddingTop: 8, paddingBottom: 12, gap: 14 }}>
+          <TitleRow title="Leads">
+            <HeaderIconButton
+              icon="options-outline"
+              label="Filter by date"
+              active={showDates}
+              dot={datePreset !== 'any'}
+              onPress={() => setShowDates((v) => !v)}
+            />
+            <HeaderIconButton
+              icon={searchOpen ? 'close' : 'search'}
+              label={searchOpen ? 'Close search' : 'Search leads'}
+              dot={!searchOpen && q.length > 0}
+              onPress={() => { if (searchOpen) setQ(''); setSearchOpen(!searchOpen) }}
+            />
+          </TitleRow>
 
+          {searchOpen && (
             <View
               style={{
-                marginTop: 12, height: 46, borderRadius: RADII.input, borderWidth: 1, borderColor: COLORS.line,
-                backgroundColor: COLORS.surfaceAlt, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14,
+                marginHorizontal: 16, height: 44, borderRadius: RADII.input,
+                backgroundColor: COLORS.surfaceAlt, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14,
               }}
             >
-              <Ionicons name="search" size={17} color={COLORS.ink4} />
+              <Ionicons name="search" size={18} color={COLORS.ink3} />
               <TextInput
+                autoFocus
                 value={q}
                 onChangeText={setQ}
+                accessibilityLabel="Search name, phone or email"
                 placeholder="Search name, phone or email"
-                placeholderTextColor={COLORS.ink4}
-                style={{ flex: 1, fontFamily: FONTS.body, fontSize: 13.5, color: COLORS.ink }}
+                placeholderTextColor={COLORS.ink3}
+                returnKeyType="search"
+                style={{ flex: 1, fontFamily: FONTS.body, fontSize: 15, color: COLORS.ink, paddingVertical: 0 }}
               />
               {q.length > 0 && (
-                <Pressable onPress={() => setQ('')} hitSlop={8}>
-                  <Ionicons name="close-circle" size={17} color={COLORS.ink4} />
+                <Pressable onPress={() => setQ('')} hitSlop={10} accessibilityLabel="Clear search">
+                  <Ionicons name="close-circle" size={18} color={COLORS.ink4} />
                 </Pressable>
               )}
             </View>
+          )}
 
-            <FlatList
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              data={STAGES}
-              keyExtractor={(f) => f.value}
-              contentContainerStyle={{ gap: 7, paddingTop: 12 }}
-              renderItem={({ item }) => {
-                const count = item.value === 'all' ? stats?.total : stats?.byStatus?.[item.value]
-                return <Chip label={item.label} count={count} active={stage === item.value} onPress={() => setStage(item.value)} />
-              }}
-            />
+          <FilterTiles>
+            {STAGES.map((item) => (
+              <FilterTile
+                key={item.value}
+                icon={item.icon}
+                label={item.label}
+                count={item.value === 'all' ? stats?.total : stats?.byStatus?.[item.value]}
+                active={stage === item.value}
+                onPress={() => setStage(item.value)}
+              />
+            ))}
+          </FilterTiles>
+        </View>
 
-            <FlatList
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              data={[...DATE_PRESETS, { key: 'range' as const, label: rangeLabel }]}
-              keyExtractor={(f) => f.key}
-              contentContainerStyle={{ gap: 7, paddingVertical: 10 }}
-              renderItem={({ item }) => (
-                <Chip
-                  small
-                  icon={item.key === 'range' ? 'calendar-outline' : undefined}
-                  label={item.label}
-                  active={datePreset === item.key}
-                  onPress={() => (item.key === 'range' ? setPicking('from') : setDatePreset(item.key))}
-                />
-              )}
-            />
-          </View>
-        </SafeAreaView>
-      </View>
+        {showDates && (
+          <FlatList
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            data={[...DATE_PRESETS, { key: 'range' as const, label: rangeLabel }]}
+            keyExtractor={(f) => f.key}
+            contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12 }}
+            renderItem={({ item }) => (
+              <Chip
+                icon={item.key === 'range' ? 'calendar-outline' : undefined}
+                label={item.label}
+                active={datePreset === item.key}
+                onPress={() => (item.key === 'range' ? setPicking('from') : setDatePreset(item.key))}
+              />
+            )}
+          />
+        )}
+      </SafeAreaView>
+
+      <View style={{ height: 1, backgroundColor: COLORS.line }} />
+      {leads.length > 0 && <SectionLabel>{countLine}</SectionLabel>}
 
       {picking === 'from' && (
         <DateTimePicker
@@ -232,7 +307,7 @@ export default function LeadsListScreen() {
         </View>
       ) : leads.length === 0 ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40 }}>
-          <View style={{ width: 66, height: 66, borderRadius: 22, backgroundColor: COLORS.purple100, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 64, height: 64, borderRadius: 999, backgroundColor: COLORS.purple100, alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="people-outline" size={30} color={COLORS.purple600} />
           </View>
           <Text style={{ marginTop: 18, fontFamily: FONTS.display, fontSize: 18, color: COLORS.ink }}>No leads found</Text>
@@ -240,92 +315,103 @@ export default function LeadsListScreen() {
         </View>
       ) : (
         <FlatList
-          data={leads}
-          keyExtractor={(l) => l._id}
+          data={rows}
+          keyExtractor={(r) => r.key}
           onRefresh={onRefresh}
           refreshing={manualRefreshing}
           onEndReachedThreshold={0.4}
           onEndReached={() => { if (hasNextPage) fetchNextPage() }}
-          contentContainerStyle={{ padding: 16, gap: 10 }}
-          initialNumToRender={10}
+          contentContainerStyle={{ paddingBottom: 16 }}
+          initialNumToRender={12}
           maxToRenderPerBatch={10}
           windowSize={5}
           ListFooterComponent={isFetchingNextPage ? <ActivityIndicator style={{ marginVertical: 16 }} color={COLORS.purple600} /> : null}
-          renderItem={renderLead}
+          renderItem={renderRow}
         />
       )}
     </View>
   )
 }
 
-function Chip({ label, count, active, onPress, small, icon }: {
-  label: string; count?: number; active: boolean; onPress: () => void; small?: boolean; icon?: keyof typeof Ionicons.glyphMap
+function Chip({ label, active, onPress, icon }: {
+  label: string; active: boolean; onPress: () => void; icon?: keyof typeof Ionicons.glyphMap
 }) {
   return (
-    <PressableScale
+    <Pressable
       onPress={onPress}
-      style={{
-        paddingHorizontal: small ? 12 : 14, height: small ? 30 : 34, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
-        backgroundColor: active ? COLORS.purple600 : COLORS.surfaceAlt, borderWidth: active ? 0 : 1, borderColor: active ? undefined : COLORS.chevron,
-        flexDirection: 'row', gap: 5, ...(active ? SHADOWS.purpleGlow : {}),
-      }}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      style={({ pressed }) => ({
+        height: 36, paddingHorizontal: 14, borderRadius: 999, flexDirection: 'row', alignItems: 'center', gap: 6,
+        borderWidth: 1, borderColor: active ? COLORS.purple600 : COLORS.line,
+        backgroundColor: active ? COLORS.purple600 : COLORS.white, opacity: pressed ? 0.75 : 1,
+      })}
     >
-      {icon && <Ionicons name={icon} size={13} color={active ? '#fff' : COLORS.ink2} />}
-      <Text style={{ fontFamily: FONTS.bodyBold, fontSize: small ? 11.5 : 12, color: active ? '#fff' : COLORS.ink2 }}>{label}</Text>
-      {count != null && (
-        <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 11, color: active ? 'rgba(255,255,255,0.75)' : COLORS.ink4 }}>{count}</Text>
-      )}
-    </PressableScale>
+      {icon && <Ionicons name={icon} size={15} color={active ? COLORS.white : COLORS.ink} />}
+      <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 14, color: active ? COLORS.white : COLORS.ink }}>{label}</Text>
+    </Pressable>
   )
 }
 
-const LeadTile = memo(function LeadTile({ lead, index, onOpen, onChat }: { lead: Lead; index: number; onOpen: () => void; onChat: () => void }) {
-  const meta = statusMeta(lead.status)
-  const av = avatarStyle(index)
-  const name = leadDisplayName(lead)
+function DayHeading({ label }: { label: string }) {
   return (
-    <PressableScale
-      onPress={onOpen}
-      style={{ borderWidth: 1, borderColor: COLORS.line, borderRadius: RADII.card, backgroundColor: '#fff', padding: 14, ...SHADOWS.card }}
+    <Text
+      accessibilityRole="header"
+      style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 4, fontFamily: FONTS.bodyBold, fontSize: 11, lineHeight: 16, letterSpacing: 0.66, color: COLORS.ink3 }}
     >
-      <View style={{ flexDirection: 'row', gap: 11, alignItems: 'center' }}>
-        <View style={{ width: 44, height: 44, borderRadius: 15, backgroundColor: av.bg, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ fontFamily: FONTS.display, fontSize: 16, color: av.text }}>{name.slice(0, 1).toUpperCase()}</Text>
+      {label}
+    </Text>
+  )
+}
+
+const LeadRow = memo(function LeadRow({ lead, onOpen, onChat }: { lead: Lead; onOpen: () => void; onChat: () => void }) {
+  const meta = statusMeta(lead.status)
+  const name = leadDisplayName(lead)
+  const d = leadDate(lead)
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: COLORS.line }}>
+      <Pressable
+        onPress={onOpen}
+        accessibilityRole="button"
+        accessibilityLabel={`${name}, ${meta.label}`}
+        style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, opacity: pressed ? 0.6 : 1 })}
+      >
+        <View style={{ width: 44, height: 44, borderRadius: 999, backgroundColor: COLORS.purple100, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ fontFamily: FONTS.display, fontSize: 17, color: COLORS.purple600 }}>{name.slice(0, 1).toUpperCase()}</Text>
         </View>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={1} style={{ fontFamily: FONTS.bodyBold, fontSize: 15.5, color: COLORS.ink }}>{name}</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3 }}>
-            <Ionicons name="time-outline" size={12} color={COLORS.ink4} />
-            <Text numberOfLines={1} style={{ fontFamily: FONTS.body, fontSize: 12, color: COLORS.ink3 }}>{createdText(lead)}</Text>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text numberOfLines={1} style={{ fontFamily: FONTS.bodyBold, fontSize: 16, lineHeight: 22, color: COLORS.ink }}>{name}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={{ width: 8, height: 8, borderRadius: 999, backgroundColor: meta.dot }} />
+            <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: FONTS.body, fontSize: 13, lineHeight: 18, color: COLORS.ink3 }}>
+              {meta.label}{d ? ` · ${timeText(d)}` : ''}
+            </Text>
           </View>
         </View>
-        <View style={{ backgroundColor: meta.bg, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 }}>
-          <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 10.5, color: meta.text }}>{meta.label}</Text>
-        </View>
-      </View>
-
-      <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-        <PressableScale
-          onPress={() => Linking.openURL(`tel:${lead.phone}`)}
-          style={{ flex: 1, height: 40, borderRadius: 12, borderWidth: 1.5, borderColor: COLORS.purple200, backgroundColor: COLORS.purple100, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' }}
-        >
-          <Ionicons name="call" size={15} color={COLORS.purple600} />
-          <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 12.5, color: COLORS.purple600 }}>Call</Text>
-        </PressableScale>
-        <PressableScale
-          onPress={onChat}
-          style={{ flex: 1, height: 40, borderRadius: 12, backgroundColor: COLORS.whatsapp, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', ...SHADOWS.whatsappGlow }}
-        >
-          <Ionicons name="logo-whatsapp" size={15} color="#fff" />
-          <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 12.5, color: '#fff' }}>WhatsApp</Text>
-        </PressableScale>
-        <PressableScale
-          onPress={onOpen}
-          style={{ width: 44, height: 40, borderRadius: 12, borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}
-        >
-          <Ionicons name="chevron-forward" size={17} color={COLORS.ink2} />
-        </PressableScale>
-      </View>
-    </PressableScale>
+      </Pressable>
+      <RoundButton
+        icon="call-outline"
+        label={`Call ${name}`}
+        bg={COLORS.surfaceAlt}
+        fg={COLORS.ink}
+        onPress={() => Linking.openURL(`tel:${lead.phone}`)}
+      />
+      <RoundButton icon="logo-whatsapp" label={`WhatsApp ${name}`} bg={COLORS.successTint} fg={COLORS.success} onPress={onChat} />
+    </View>
   )
 })
+
+function RoundButton({ icon, label, bg, fg, onPress }: {
+  icon: keyof typeof Ionicons.glyphMap; label: string; bg: string; fg: string; onPress: () => void
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 999, backgroundColor: bg, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}
+    >
+      <Ionicons name={icon} size={20} color={fg} />
+    </Pressable>
+  )
+}

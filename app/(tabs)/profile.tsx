@@ -15,8 +15,8 @@ const ROLE_META: Record<string, { label: string; hint: string }> = {
   staff: { label: 'Staff', hint: 'You only see leads assigned to you by admin.' },
 }
 
-/** Who is signed in, searching units, and signing out. Everything else lives on the
- *  Leads, Tenants and Inbox tabs. */
+/** Who is signed in, Tenants, searching units, and signing out. Everything else
+ *  lives on the Leads, Book unit and Inbox tabs. */
 export default function ProfileTab() {
   const { user, logout } = useAuth()
   const router = useRouter()
@@ -27,6 +27,7 @@ export default function ProfileTab() {
   }
 
   const rows: { key: string; label: string; icon: keyof typeof Ionicons.glyphMap; badge?: string; onPress: () => void }[] = [
+    { key: 'tenants', label: 'Tenants', icon: 'key-outline', onPress: () => router.push('/tenants') },
     { key: 'units', label: 'Search units', icon: 'cube-outline', onPress: () => router.push('/units') },
     { key: 'signout', label: 'Sign out', icon: 'log-out-outline', onPress: confirmLogout },
   ]

@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@expo-google-fonts/inter": "^0.4.3",
     "@expo-google-fonts/manrope": "^0.4.3",
     "@expo-google-fonts/outfit": "^0.4.3",
     "@expo/vector-icons": "^15.1.1",
@@ -16,6 +17,7 @@
     "expo-audio": "~57.0.4",
     "expo-background-task": "~57.0.16",
     "expo-build-properties": "~57.0.24",
+    "expo-clipboard": "~57.0.2",
     "expo-constants": "~57.0.17",
     "expo-dev-client": "~57.0.19",
     "expo-document-picker": "~57.0.3",

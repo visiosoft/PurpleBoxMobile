@@ -57,12 +57,12 @@ export default function TenantsScreen() {
         <SafeAreaView edges={['top']}>
           <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <Text style={{ fontFamily: FONTS.display, fontSize: 26, letterSpacing: -0.5, color: COLORS.ink }}>Tenants</Text>
+              <Text style={{ fontFamily: FONTS.display, fontSize: 28, lineHeight: 36, letterSpacing: -0.5, color: COLORS.ink }}>Tenants</Text>
               {total != null && <Text style={{ fontFamily: FONTS.bodyMedium, fontSize: 12, color: COLORS.ink3 }}>{total} active</Text>}
             </View>
             <View
               style={{
-                marginTop: 12, height: 46, borderRadius: RADII.input, borderWidth: 1, borderColor: COLORS.line,
+                marginTop: 12, height: 46, borderRadius: RADII.input,
                 backgroundColor: COLORS.surfaceAlt, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14,
               }}
             >

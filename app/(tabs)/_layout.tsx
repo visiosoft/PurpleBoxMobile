@@ -3,45 +3,63 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Tabs, useRouter } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { useQuery } from '@tanstack/react-query'
-import { COLORS, FONTS, GRADIENT_PRIMARY, GRADIENT_PRIMARY_LOCATIONS } from '../../src/lib/theme'
+import { COLORS, FONTS } from '../../src/lib/theme'
 import { useNotifications } from '../../src/lib/notifications'
 import { leadApi } from '../../src/lib/leads'
-import { LinearGradient } from 'expo-linear-gradient'
 
 /**
- * Four tabs, the whole app: Leads, Tenants, Inbox (WhatsApp messages and
- * follow-ups) and Profile. The Inbox tab keeps the route name `whatsapp`
+ * Four tabs: Inbox (WhatsApp chats, the landing tab after sign-in), Leads,
+ * Book unit (the bookings hub) and Profile. Tenants is opened from Profile. The Inbox tab keeps the route name `whatsapp`
  * because push notifications open /whatsapp/[phone].
  */
 export default function TabsLayout() {
   const router = useRouter()
-  const { waiting, overdue, dueToday } = useNotifications()
+  const { waiting } = useNotifications()
   const { data: stats } = useQuery({ queryKey: ['lead-stats'], queryFn: leadApi.stats, staleTime: 30_000 })
   const insets = useSafeAreaInsets()
   const bottomInset = insets.bottom
-  const bottomPadding = bottomInset > 0 ? bottomInset : (Platform.OS === 'android' ? 10 : 8)
-  const barHeight = (Platform.OS === 'ios' ? 56 : 62) + bottomPadding
+  const bottomPadding = bottomInset > 0 ? bottomInset : (Platform.OS === 'android' ? 12 : 10)
+  const barHeight = 72 + bottomPadding
 
   return (
     <Tabs
-      initialRouteName="leads"
+      initialRouteName="whatsapp"
       screenOptions={{
         headerShown: false,
         tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: COLORS.purple600,
-        tabBarInactiveTintColor: COLORS.ink4,
-        tabBarLabelStyle: { fontFamily: FONTS.bodyBold, fontSize: 10, marginTop: 2 },
+        tabBarInactiveTintColor: COLORS.ink3,
+        tabBarLabelStyle: { fontFamily: FONTS.bodyBold, fontSize: 11, lineHeight: 16, marginTop: 0 },
+        // React Navigation puts the label beside the icon on wide screens (tablets,
+        // a desktop browser); the pill design needs it underneath at every width.
+        tabBarLabelPosition: 'below-icon',
+        tabBarIconStyle: { width: 56, height: 32 },
+        tabBarItemStyle: { paddingTop: 0, paddingBottom: 0, gap: 4 },
         tabBarStyle: {
           height: barHeight,
-          paddingTop: 6,
+          paddingTop: 8,
+          paddingHorizontal: 8,
           paddingBottom: bottomPadding,
-          backgroundColor: 'rgba(255,255,255,0.96)',
+          backgroundColor: COLORS.white,
           borderTopWidth: 1,
           borderTopColor: COLORS.line,
-          elevation: 8,
+          elevation: 0,
         },
       }}
     >
+      <Tabs.Screen
+        name="whatsapp"
+        options={{
+          title: 'Chat',
+          tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="chatbubble-outline" badge={waiting} />,
+        }}
+        listeners={({ navigation }) => ({
+          tabPress: (e) => {
+            e.preventDefault()
+            router.replace('/whatsapp')
+          },
+        })}
+      />
       <Tabs.Screen
         name="leads"
         options={{
@@ -55,73 +73,59 @@ export default function TabsLayout() {
           },
         })}
       />
+      {/* Not in the bar: opened from Profile. The route stays here so tenant
+          profiles keep the tab bar and their /tenants/... links. */}
+      <Tabs.Screen name="tenants" options={{ title: 'Tenants', href: null }} />
       <Tabs.Screen
-        name="tenants"
-        options={{ title: 'Tenants', tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="key-outline" /> }}
+        name="bookings"
+        options={{ title: 'Book unit', tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="cube-outline" /> }}
         listeners={() => ({
           tabPress: (e) => {
             e.preventDefault()
-            router.replace('/tenants')
-          },
-        })}
-      />
-      <Tabs.Screen
-        name="whatsapp"
-        options={{
-          title: 'Inbox',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="chatbubbles-outline" badge={waiting + overdue + dueToday} />,
-        }}
-        listeners={({ navigation }) => ({
-          tabPress: (e) => {
-            e.preventDefault()
-            router.replace('/whatsapp')
+            router.replace('/bookings')
           },
         })}
       />
       <Tabs.Screen
         name="profile"
-        options={{ title: 'Profile', tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="person-circle-outline" /> }}
+        options={{ title: 'Profile', tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="person-outline" /> }}
       />
     </Tabs>
   )
 }
 
-/** The active tab's 26×3px gradient pill, flush above its icon — the one
- *  piece of the handoff's nav spec React Navigation's default tab bar has
- *  no slot for, so it's built into the icon itself. */
+/** The redesign's tab icon: a 56×32 pill, brand-soft behind the active
+ *  tab, with an unread count in a brand badge at its top right. */
 function TabIcon({ focused, name, badge }: { focused: boolean; name: keyof typeof Ionicons.glyphMap; badge?: number }) {
   return (
-    <View style={{ alignItems: 'center', width: 40, justifyContent: 'center' }}>
-      <View style={{ height: 3, width: 24, borderRadius: 2, overflow: 'hidden', marginBottom: 3 }}>
-        {focused && <LinearGradient colors={GRADIENT_PRIMARY} locations={GRADIENT_PRIMARY_LOCATIONS} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} />}
-      </View>
-      <View>
-        <Ionicons name={name} size={22} color={focused ? COLORS.purple600 : COLORS.ink4} style={{ opacity: focused ? 1 : 0.9 }} />
-        {!!badge && badge > 0 && (
-          <View
+    <View
+      style={{
+        width: 56, height: 32, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: focused ? COLORS.purple100 : 'transparent',
+      }}
+    >
+      <Ionicons name={name} size={22} color={focused ? COLORS.purple600 : COLORS.ink3} />
+      {!!badge && badge > 0 && (
+        <View
+          style={{
+            position: 'absolute', top: -2, right: 6, minWidth: 22, height: 22, borderRadius: 11,
+            backgroundColor: COLORS.purple600, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4,
+            borderWidth: 2, borderColor: COLORS.white,
+          }}
+        >
+          <Text
             style={{
-              position: 'absolute', top: -4, right: -10, minWidth: 17, height: 17, borderRadius: 9,
-              backgroundColor: COLORS.whatsapp, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3,
-              borderWidth: 1.5, borderColor: '#fff',
+              fontFamily: FONTS.display, fontSize: 10, lineHeight: 12, color: COLORS.white,
+              // Android pads a Text's glyph box top and bottom, which pushes
+              // a number this small off-centre in the circle. No-op on iOS.
+              includeFontPadding: false,
+              textAlignVertical: 'center',
             }}
           >
-            <Text
-              style={{
-                fontFamily: FONTS.bodyBold, fontSize: 9.5, lineHeight: 12, color: '#fff',
-                // Android pads a Text's glyph box top/bottom by default,
-                // which in a circle this small pushes the number visibly
-                // off-center (or clips it against the border) — the actual
-                // bug behind "the footer number isn't showing properly".
-                // Both are no-ops on iOS.
-                includeFontPadding: false,
-                textAlignVertical: 'center',
-              }}
-            >
-              {badge > 9 ? '9+' : badge}
-            </Text>
-          </View>
-        )}
-      </View>
+            {badge > 9 ? '9+' : badge}
+          </Text>
+        </View>
+      )}
     </View>
   )
 }
