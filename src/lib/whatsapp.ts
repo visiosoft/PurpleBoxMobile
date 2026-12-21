@@ -38,6 +38,8 @@ export type WhatsAppMsg = {
   correctedAt?: string | null
   replyToMessageId?: string
   media?: WaMedia
+  /** 'second' when it went out from, or came in to, the team's second number. */
+  line?: 'main' | 'second'
 }
 
 export type WhatsAppLeadRef = {
@@ -83,6 +85,8 @@ export type WhatsAppConversation = {
    *  gets at birth. Same field the web console reads. */
   displayName: string
   lastInboundAt?: string | null
+  /** Their last message to the MAIN number only — it alone opens Meta's 24-hour window. */
+  lastMainInboundAt?: string | null
   lastOutboundAt?: string | null
   waitingSince?: string | null
   quietSince?: string | null
@@ -96,9 +100,13 @@ export type WhatsAppConversation = {
 
 export type OwnerTab = 'all' | 'mine' | 'tenants' | 'unassigned' | 'waiting' | 'quiet'
 
-function postMedia(form: FormData, onUploadProgress?: (pct: number) => void) {
+/** Which number a send goes out from. `confirmCold` is the rep's yes to
+ *  messaging someone who never wrote to us (second number only). */
+export type SendVia = { second?: boolean; confirmCold?: boolean }
+
+function postMedia(form: FormData, onUploadProgress?: (pct: number) => void, via?: SendVia) {
   return api
-    .post('/whatsapp/send-media', form, {
+    .post(via?.second ? '/whatsapp/second/send-media' : '/whatsapp/send-media', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress: (e) => {
         if (!e.total || !onUploadProgress) return
@@ -144,22 +152,27 @@ export const whatsappApi = {
   /** Older history: the `limit` messages before message `beforeId` (newest first). */
   messagesBefore: (phone: string, beforeId: string, limit: number) =>
     api.get<WhatsAppMsg[]>('/whatsapp/messages', { params: { phone, before: beforeId, limit } }).then((r) => r.data),
-  send: (to: string, body: string) => api.post<{ ok: boolean }>('/whatsapp/send', { to, body }).then((r) => r.data),
+  send: (to: string, body: string, via?: SendVia) =>
+    via?.second
+      ? api.post<{ ok: boolean }>('/whatsapp/second/send', { to, body, confirmCold: via.confirmCold === true }).then((r) => r.data)
+      : api.post<{ ok: boolean }>('/whatsapp/send', { to, body }).then((r) => r.data),
   /** `uri` is a local file:// picked from the camera roll or camera. */
   sendMedia: (
     to: string,
     file: { uri: string; name: string; mimeType: string },
     caption: string,
     onUploadProgress?: (pct: number) => void,
+    via?: SendVia,
   ) => {
-    if (Platform.OS === 'web') return whatsappApi.sendMediaWeb(to, file, caption, onUploadProgress)
+    if (Platform.OS === 'web') return whatsappApi.sendMediaWeb(to, file, caption, onUploadProgress, via)
     const form = new FormData()
     form.append('to', to)
     // React Native's FormData accepts this shape for a file part; axios
     // ships it as multipart/form-data the same way a web <input> would.
     form.append('file', { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob)
     if (caption) form.append('caption', caption)
-    return postMedia(form, onUploadProgress)
+    if (via?.second) form.append('confirmCold', String(via.confirmCold === true))
+    return postMedia(form, onUploadProgress, via)
   },
   /** The browser has no such {uri} file part: it has to send the bytes, so a
    *  voice note recorded there (a blob: URL) is read back and attached whole. */
@@ -168,13 +181,15 @@ export const whatsappApi = {
     file: { uri: string; name: string; mimeType: string },
     caption: string,
     onUploadProgress?: (pct: number) => void,
+    via?: SendVia,
   ) => {
     const blob = await (await fetch(file.uri)).blob()
     const form = new FormData()
     form.append('to', to)
     form.append('file', new File([blob], file.name, { type: blob.type || file.mimeType }))
     if (caption) form.append('caption', caption)
-    return postMedia(form, onUploadProgress)
+    if (via?.second) form.append('confirmCold', String(via.confirmCold === true))
+    return postMedia(form, onUploadProgress, via)
   },
   /** `templateId` is a MessageTemplate _id — the server resolves its body
    *  (or its location/media, for a location or video quick reply) and sends

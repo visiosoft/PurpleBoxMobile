@@ -4,12 +4,13 @@ import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { COLORS, FONTS } from '../../lib/theme'
 
-export type AttachChoice = 'photos' | 'camera' | 'document' | 'location' | 'crm' | 'quick'
+export type AttachChoice = 'photos' | 'camera' | 'video' | 'document' | 'location' | 'crm' | 'quick'
 type IconName = React.ComponentProps<typeof Ionicons>['name']
 
 const TILES: { key: AttachChoice; label: string; icon: IconName; color: string }[] = [
   { key: 'photos', label: 'Photos', icon: 'images', color: '#2563EB' },
   { key: 'camera', label: 'Camera', icon: 'camera', color: '#3D3654' },
+  { key: 'video', label: 'Record video', icon: 'videocam', color: '#C21F5B' },
   { key: 'location', label: 'Location', icon: 'location', color: '#147A3D' },
   { key: 'document', label: 'Document', icon: 'document', color: '#4B2C9F' },
   { key: 'crm', label: 'Quote / Contract', icon: 'document-text', color: '#B93F0B' },

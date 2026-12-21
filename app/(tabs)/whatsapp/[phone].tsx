@@ -13,6 +13,7 @@ import {
   useAudioRecorder, useAudioRecorderState, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync,
 } from 'expo-audio'
 import { whatsappApi, messageTemplateApi, mergeMessages, MESSAGE_POLL_WINDOW, type WhatsAppMsg, type MessageTemplate, type WhatsAppConversation } from '../../../src/lib/whatsapp'
+import { useSecondLine, secondReady as isSecondReady, withColdConfirm } from '../../../src/lib/secondLine'
 import { leadApi, type LeadStatus } from '../../../src/lib/leads'
 import { userApi } from '../../../src/lib/users'
 import { LEAD_STATUS_FLOW, statusMeta } from '../../../src/lib/leadStatus'
@@ -277,6 +278,23 @@ export default function ChatThreadScreen() {
   const prevConv = currentIndex > 0 ? convList[currentIndex - 1] : null
   const nextConv = currentIndex >= 0 && currentIndex < convList.length - 1 ? convList[currentIndex + 1] : null
 
+  /* The team's second number has no 24-hour window: once the main number's has
+     closed (or they wrote to the second), a chat sends from it by default,
+     unless Settings says only by hand. A choice made here holds for this chat. */
+  const { data: second } = useSecondLine()
+  const secondReady = isSecondReady(second)
+  const conv = currentIndex >= 0 ? convList[currentIndex] : null
+  const wroteOnSecond = Boolean(conv?.lastInboundAt && conv.lastMainInboundAt !== undefined && conv.lastInboundAt !== conv.lastMainInboundAt)
+  const mainWindowClosed = (() => {
+    if (!conv) return false
+    const last = conv.lastMainInboundAt !== undefined ? conv.lastMainInboundAt : conv.lastInboundAt
+    return !last || new Date(last).getTime() + 24 * 3600_000 < Date.now()
+  })()
+  const defaultLine: 'main' | 'second' = secondReady && (wroteOnSecond || (second?.followUp === 'closed' && mainWindowClosed)) ? 'second' : 'main'
+  const [lineChoice, setLineChoice] = useState<{ phone: string; line: 'main' | 'second' } | null>(null)
+  const line = lineChoice && lineChoice.phone === phone ? lineChoice.line : defaultLine
+  const onSecond = line === 'second' && secondReady
+
   const prevName = prevConv ? getConvDisplayName(prevConv) : ''
   const nextName = nextConv ? getConvDisplayName(nextConv) : ''
 
@@ -370,7 +388,9 @@ export default function ChatThreadScreen() {
   })
 
   const sendText = useMutation({
-    mutationFn: (body: string) => whatsappApi.send(phone, body),
+    mutationFn: (body: string) => onSecond
+      ? withColdConfirm((ok) => whatsappApi.send(phone, body, { second: true, confirmCold: ok }))
+      : whatsappApi.send(phone, body),
     onSuccess: () => { setDraft(''); setSendErr(''); invalidate(); clearFollowUpIfDue(); autoMarkContactAttempted() },
     onError: (e) => setSendErr(apiError(e)),
   })
@@ -378,14 +398,20 @@ export default function ChatThreadScreen() {
   const sendMedia = useMutation({
     mutationFn: (payload: PendingMedia & { caption: string }) => {
       setUploadPct(0)
-      return whatsappApi.sendMedia(phone, payload, payload.caption, setUploadPct)
+      return onSecond
+        ? withColdConfirm((ok) => whatsappApi.sendMedia(phone, payload, payload.caption, setUploadPct, { second: true, confirmCold: ok }))
+        : whatsappApi.sendMedia(phone, payload, payload.caption, setUploadPct)
     },
     onSuccess: () => { setDraft(''); setPendingMedia(null); setUploadPct(null); setSendErr(''); invalidate(); clearFollowUpIfDue(); autoMarkContactAttempted() },
     onError: (e) => { setUploadPct(null); setSendErr(apiError(e)) },
   })
 
   const sendQuickReply = useMutation({
-    mutationFn: (templateId: string) => whatsappApi.sendQuickReply(phone, templateId),
+    // Text quick replies can go from the second number; a location or media
+    // one is the main number's, as the server only sends those from there.
+    mutationFn: (t: MessageTemplate) => onSecond && !t.mediaKind && t.whatsappBody
+      ? withColdConfirm((ok) => whatsappApi.send(phone, t.whatsappBody, { second: true, confirmCold: ok }))
+      : whatsappApi.sendQuickReply(phone, t._id),
     onSuccess: () => { invalidate(); clearFollowUpIfDue(); autoMarkContactAttempted() },
     onError: (e) => setSendErr(apiError(e)),
   })
@@ -466,14 +492,24 @@ export default function ChatThreadScreen() {
     }
   }
 
-  async function launchPicker(source: 'library' | 'camera') {
-    const perm = source === 'camera'
+  async function launchPicker(source: 'library' | 'camera' | 'video') {
+    const recording = source === 'camera' || source === 'video'
+    if (source === 'video') {
+      // A video has sound, so the microphone is needed as well as the camera.
+      const mic = await requestRecordingPermissionsAsync()
+      if (!mic.granted) { notify('Microphone access needed', 'Allow microphone access to record a video with sound.'); return }
+    }
+    const perm = recording
       ? await ImagePicker.requestCameraPermissionsAsync()
       : await ImagePicker.requestMediaLibraryPermissionsAsync()
-    if (!perm.granted) return
+    if (!perm.granted) { if (recording) notify('Camera access needed', 'Allow camera access to record a video.'); return }
 
-    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images', 'videos'], quality: 0.8 }
-    const result = source === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts)
+    const opts: ImagePicker.ImagePickerOptions = source === 'video'
+      // Medium keeps a two-minute clip small enough to upload on mobile data;
+      // the server shrinks it to WhatsApp's 16 MB and turns an iPhone .mov into MP4.
+      ? { mediaTypes: ['videos'], videoMaxDuration: 120, videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium }
+      : { mediaTypes: ['images', 'videos'], quality: 0.8 }
+    const result = recording ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts)
     if (result.canceled || !result.assets?.[0]) return
 
     const asset = result.assets[0]
@@ -499,6 +535,7 @@ export default function ChatThreadScreen() {
     const later = (fn: () => void) => setTimeout(fn, Platform.OS === 'ios' ? 350 : 0)
     if (choice === 'photos') later(() => launchPicker('library'))
     else if (choice === 'camera') later(() => launchPicker('camera'))
+    else if (choice === 'video') later(() => launchPicker('video'))
     else if (choice === 'document') later(pickDocument)
     else if (choice === 'location') setLocationsOpen(true)
     else if (choice === 'crm') setDocsOpen(true)
@@ -726,6 +763,27 @@ export default function ChatThreadScreen() {
           <Text style={{ fontFamily: FONTS.body, fontSize: 12, color: COLORS.bad, paddingHorizontal: 16, paddingTop: 4 }}>{sendErr}</Text>
         )}
 
+        {secondReady && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 8 }}>
+            <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 12, color: COLORS.ink3 }}>Send from</Text>
+            <View style={{ flexDirection: 'row', borderRadius: 999, padding: 2, backgroundColor: 'rgba(20,8,31,0.07)' }}>
+              {(['main', 'second'] as const).map((l) => (
+                <Pressable
+                  key={l}
+                  onPress={() => setLineChoice({ phone, line: l })}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: line === l }}
+                  style={{ borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, backgroundColor: line === l ? (l === 'second' ? '#5B2BC9' : '#14081F') : 'transparent' }}
+                >
+                  <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 12, color: line === l ? '#fff' : COLORS.ink3 }}>
+                    {l === 'main' ? 'Main number' : 'Second number'}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
+
         {pendingMedia && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 8 }}>
             {pendingMedia.kind === 'image' ? (
@@ -830,19 +888,19 @@ export default function ChatThreadScreen() {
 
       <AttachSheet
         visible={attachOpen}
-        hide={Platform.OS === 'web' ? ['camera'] : undefined}
+        hide={Platform.OS === 'web' ? ['camera', 'video'] : undefined}
         onPick={onAttach}
         onClose={() => setAttachOpen(false)}
       />
       <QuickRepliesSheet
         visible={quickRepliesOpen}
-        onSelect={(t: MessageTemplate) => sendQuickReply.mutate(t._id)}
+        onSelect={(t: MessageTemplate) => sendQuickReply.mutate(t)}
         onClose={() => setQuickRepliesOpen(false)}
       />
       <QuickRepliesSheet
         visible={locationsOpen}
         locationsOnly
-        onSelect={(t: MessageTemplate) => sendQuickReply.mutate(t._id)}
+        onSelect={(t: MessageTemplate) => sendQuickReply.mutate(t)}
         onClose={() => setLocationsOpen(false)}
       />
       <CrmDocsSheet
@@ -950,7 +1008,10 @@ const MemoizedMessageBubble = memo(function MessageBubble({ msg, onDelete }: { m
         ) : (
           <Text style={{ fontFamily: FONTS.body, fontSize: 14.5, color: COLORS.ink }}>{msg.text}</Text>
         )}
-        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 3 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 6, marginTop: 3 }}>
+          {msg.line === 'second' && (
+            <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 9.5, color: '#5B2BC9', backgroundColor: 'rgba(91,43,201,0.10)', borderRadius: 4, paddingHorizontal: 4 }}>2nd number</Text>
+          )}
           <Text style={{ fontFamily: FONTS.body, fontSize: 10.5, color: COLORS.faint }}>{bubbleTime(msg.occurredAt)}</Text>
         </View>
       </Pressable>

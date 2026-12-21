@@ -48,7 +48,7 @@
         "expo-audio",
         {
           "enableBackgroundPlayback": false,
-          "microphonePermission": "PurpleBox needs your microphone to record voice notes you send to customers on WhatsApp."
+          "microphonePermission": "PurpleBox needs your microphone to record voice notes and videos you send to customers on WhatsApp."
         }
       ],
       "expo-video",
