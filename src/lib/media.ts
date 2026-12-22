@@ -35,6 +35,16 @@ function extFromMime(mime: string): string {
  *  server hands it over as AAC .m4a when asked (?as=m4a). */
 const wantsM4a = (mimeType: string) => Platform.OS === 'ios' && /^audio\/(ogg|opus|webm)/i.test(mimeType || '')
 
+/** An MP4/M4A file has "ftyp" at byte 4. */
+function isMp4(file: File): boolean {
+  try {
+    const h = file.bytesSync().slice(4, 8)
+    return String.fromCharCode(...h) === 'ftyp'
+  } catch {
+    return false
+  }
+}
+
 export function loadMediaUri(messageId: string, mimeType: string): Promise<string> {
   const cached = uris.get(messageId)
   if (cached) return cached
@@ -46,10 +56,12 @@ export function loadMediaUri(messageId: string, mimeType: string): Promise<strin
     if (!mediaDir.exists) mediaDir.create({ intermediates: true })
 
     const m4a = wantsM4a(mimeType)
-    // The "-m4a" in the name keeps a copy saved before this existed (a file
-    // that would not play) from being picked up again.
-    const dest = new File(mediaDir, `${encodeURIComponent(messageId)}${m4a ? '-m4a' : ''}.${m4a ? 'm4a' : extFromMime(mimeType)}`)
-    if (dest.exists) return dest.uri
+    // The "-aac" in the name keeps a copy saved before the server could
+    // convert (Ogg bytes under an .m4a name, which never plays) from being
+    // picked up again.
+    const dest = new File(mediaDir, `${encodeURIComponent(messageId)}${m4a ? '-aac' : ''}.${m4a ? 'm4a' : extFromMime(mimeType)}`)
+    if (dest.exists && !(m4a && !isMp4(dest))) return dest.uri
+    if (dest.exists) dest.delete()
 
     const token = await getStoredToken()
     const downloaded = await File.downloadFileAsync(
@@ -57,6 +69,12 @@ export function loadMediaUri(messageId: string, mimeType: string): Promise<strin
       dest,
       { headers: token ? { Authorization: `Bearer ${token}` } : {}, idempotent: true },
     )
+    // Not converted (an error page, or a server without the conversion):
+    // don't keep it, so the next look tries again.
+    if (m4a && !isMp4(downloaded)) {
+      try { downloaded.delete() } catch { /* nothing to clean */ }
+      throw new Error('Voice note could not be converted for iPhone')
+    }
     return downloaded.uri
   })()
 

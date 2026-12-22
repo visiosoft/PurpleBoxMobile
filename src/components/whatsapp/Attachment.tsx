@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { View, Text, Image, Pressable, ActivityIndicator, Linking } from 'react-native'
 import { useVideoPlayer, VideoView } from 'expo-video'
-import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
+import { useAudioPlayer, useAudioPlayerStatus, setAudioModeAsync } from 'expo-audio'
 import { Ionicons } from '@expo/vector-icons'
 import { loadMediaUri } from '../../lib/media'
 import { COLORS, FONTS } from '../../lib/theme'
@@ -81,7 +81,8 @@ function AudioBubble({ uri }: { uri: string }) {
       onPress={() => {
         if (status.playing) { player.pause(); return }
         if (status.didJustFinish) player.seekTo(0)
-        player.play()
+        // Without this an iPhone on silent plays nothing.
+        setAudioModeAsync({ playsInSilentMode: true }).catch(() => {}).finally(() => player.play())
       }}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 170, paddingVertical: 2 }}
     >
