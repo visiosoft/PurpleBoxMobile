@@ -10,9 +10,10 @@ import { Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
 import {
-  useAudioRecorder, useAudioRecorderState, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync,
+  useAudioRecorder, useAudioRecorderState, RecordingPresets, requestRecordingPermissionsAsync, getRecordingPermissionsAsync, setAudioModeAsync,
 } from 'expo-audio'
 import { whatsappApi, messageTemplateApi, mergeMessages, MESSAGE_POLL_WINDOW, type WhatsAppMsg, type MessageTemplate, type WhatsAppConversation } from '../../../src/lib/whatsapp'
+import { compressForWhatsApp } from '../../../src/lib/videoCompress'
 import { useSecondLine, secondReady as isSecondReady, withColdConfirm } from '../../../src/lib/secondLine'
 import { leadApi, type LeadStatus } from '../../../src/lib/leads'
 import { userApi } from '../../../src/lib/users'
@@ -28,6 +29,8 @@ import ScoreSheet from '../../../src/components/whatsapp/ScoreSheet'
 import PickerSheet from '../../../src/components/PickerSheet'
 import FollowUpSheet from '../../../src/components/FollowUpSheet'
 import QuickRepliesSheet from '../../../src/components/whatsapp/QuickRepliesSheet'
+import VideoRecorder from '../../../src/components/whatsapp/VideoRecorder'
+import * as Haptics from 'expo-haptics'
 import AttachSheet, { type AttachChoice } from '../../../src/components/whatsapp/AttachSheet'
 import CrmDocsSheet from '../../../src/components/whatsapp/CrmDocsSheet'
 import UnitSizeSheet from '../../../src/components/UnitSizeSheet'
@@ -96,6 +99,9 @@ export default function ChatThreadScreen() {
   const [draft, setDraft] = useState('')
   const [pendingMedia, setPendingMedia] = useState<PendingMedia | null>(null)
   const [uploadPct, setUploadPct] = useState<number | null>(null)
+  // Shrinking a picked or recorded video on the phone before it can be sent.
+  const [prepPct, setPrepPct] = useState<number | null>(null)
+  const [videoOpen, setVideoOpen] = useState(false)
   const [sendErr, setSendErr] = useState('')
   const [scoreOpen, setScoreOpen] = useState(false)
   const [statusOpen, setStatusOpen] = useState(false)
@@ -474,50 +480,121 @@ export default function ChatThreadScreen() {
     sendText.mutate(body)
   }
 
-  async function startRecording() {
-    const perm = await requestRecordingPermissionsAsync()
-    if (!perm.granted) { notify('Microphone access needed', 'Allow microphone access to record a voice message.'); return }
-    await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
-    await recorder.prepareToRecordAsync()
-    recorder.record()
+  /* Voice notes, as in WhatsApp: hold the mic and talk, let go to send, slide
+     left to cancel, slide up to lock it on (then tap send). A quick tap only
+     shows a hint. */
+  type RecMode = 'idle' | 'holding' | 'locked'
+  const [recMode, setRecMode] = useState<RecMode>('idle')
+  const [willCancel, setWillCancel] = useState(false)
+  const [micHint, setMicHint] = useState(false)
+  const holding = useRef(false)
+  const recModeRef = useRef<RecMode>('idle')
+  const holdStart = useRef(0)
+  const cancelRef = useRef(false)
+  const setMode = (m: RecMode) => { recModeRef.current = m; setRecMode(m) }
+
+  async function beginHold() {
+    const have = await getRecordingPermissionsAsync()
+    if (!have.granted) {
+      // First time: the system asks; the rep holds again once it is allowed.
+      const asked = await requestRecordingPermissionsAsync()
+      if (!asked.granted) notify('Microphone access needed', 'Allow microphone access to record a voice message.')
+      holding.current = false
+      return
+    }
+    setMode('holding')
+    try {
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
+      await recorder.prepareToRecordAsync()
+      // Let go while it was getting ready: nothing to record.
+      if (!holding.current && recModeRef.current !== 'locked') { setMode('idle'); return }
+      recorder.record()
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
+    } catch {
+      setMode('idle')
+    }
   }
 
-  async function stopRecording(send: boolean) {
-    await recorder.stop()
+  async function finishRecording(send: boolean) {
+    setMode('idle'); setWillCancel(false)
+    try { await recorder.stop() } catch { /* never started */ }
     // Back to playback mode, or iOS keeps routing sound to the earpiece.
     await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {})
     const uri = recorder.uri
     if (send && uri) {
-      setPendingMedia({ uri, name: `voice-${Date.now()}.${VOICE_FILE.ext}`, mimeType: VOICE_FILE.mimeType, kind: 'audio' })
+      // Sent at once, like WhatsApp — no extra tap.
+      sendMedia.mutate({ uri, name: `voice-${Date.now()}.${VOICE_FILE.ext}`, mimeType: VOICE_FILE.mimeType, kind: 'audio', caption: '' })
     }
   }
 
-  async function launchPicker(source: 'library' | 'camera' | 'video') {
-    const recording = source === 'camera' || source === 'video'
-    if (source === 'video') {
-      // A video has sound, so the microphone is needed as well as the camera.
-      const mic = await requestRecordingPermissionsAsync()
-      if (!mic.granted) { notify('Microphone access needed', 'Allow microphone access to record a video with sound.'); return }
+  const micGesture = useRef({ grant: () => {}, move: (_dx: number, _dy: number) => {}, release: () => {} })
+  micGesture.current = {
+    grant: () => {
+      holding.current = true; cancelRef.current = false; holdStart.current = Date.now()
+      setMicHint(false)
+      beginHold()
+    },
+    move: (dx, dy) => {
+      if (recModeRef.current !== 'holding') return
+      if (dy < -70) { holding.current = false; setMode('locked'); setWillCancel(false); Haptics.selectionAsync().catch(() => {}); return }
+      const cancel = dx < -90
+      if (cancel !== cancelRef.current) { cancelRef.current = cancel; setWillCancel(cancel) }
+    },
+    release: () => {
+      const wasHolding = holding.current
+      holding.current = false
+      if (!wasHolding || recModeRef.current !== 'holding') return
+      const quick = Date.now() - holdStart.current < 700
+      if (quick) { setMicHint(true); setTimeout(() => setMicHint(false), 2500) }
+      finishRecording(!quick && !cancelRef.current)
+    },
+  }
+  const micResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      // Nothing else (the chat's swipe-to-switch) may take the gesture over.
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => micGesture.current.grant(),
+      onPanResponderMove: (_, g) => micGesture.current.move(g.dx, g.dy),
+      onPanResponderRelease: () => micGesture.current.release(),
+      onPanResponderTerminate: () => { cancelRef.current = true; micGesture.current.release() },
+    })
+  ).current
+
+  /* Re-encoded on the phone to fit WhatsApp's 16 MB; the original is far larger
+     than the API's proxy lets through. */
+  async function prepareVideo(uri: string, durationMs?: number | null) {
+    setSendErr('')
+    setPrepPct(0)
+    try {
+      const small = await compressForWhatsApp(uri, durationMs, setPrepPct)
+      setPendingMedia({ uri: small, name: `video-${Date.now()}.mp4`, mimeType: 'video/mp4', kind: 'video' })
+    } catch (e) {
+      setSendErr(e instanceof Error ? e.message : 'This video could not be prepared.')
+    } finally {
+      setPrepPct(null)
     }
+  }
+
+  async function launchPicker(source: 'library' | 'camera') {
+    const recording = source === 'camera'
     const perm = recording
       ? await ImagePicker.requestCameraPermissionsAsync()
       : await ImagePicker.requestMediaLibraryPermissionsAsync()
     if (!perm.granted) { if (recording) notify('Camera access needed', 'Allow camera access to record a video.'); return }
 
-    const opts: ImagePicker.ImagePickerOptions = source === 'video'
-      // Medium keeps a two-minute clip small enough to upload on mobile data;
-      // the server shrinks it to WhatsApp's 16 MB and turns an iPhone .mov into MP4.
-      ? { mediaTypes: ['videos'], videoMaxDuration: 120, videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium }
-      : { mediaTypes: ['images', 'videos'], quality: 0.8 }
+    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images', 'videos'], quality: 0.8, videoMaxDuration: 120 }
     const result = recording ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts)
     if (result.canceled || !result.assets?.[0]) return
 
     const asset = result.assets[0]
     const kind: 'image' | 'video' = asset.type === 'video' ? 'video' : 'image'
+    if (kind === 'video') { await prepareVideo(asset.uri, asset.duration); return }
     setPendingMedia({
       uri: asset.uri,
-      name: asset.fileName || `upload-${Date.now()}.${kind === 'video' ? 'mp4' : 'jpg'}`,
-      mimeType: asset.mimeType || (kind === 'video' ? 'video/mp4' : 'image/jpeg'),
+      name: asset.fileName || `upload-${Date.now()}.jpg`,
+      mimeType: asset.mimeType || 'image/jpeg',
       kind,
     })
   }
@@ -535,7 +612,7 @@ export default function ChatThreadScreen() {
     const later = (fn: () => void) => setTimeout(fn, Platform.OS === 'ios' ? 350 : 0)
     if (choice === 'photos') later(() => launchPicker('library'))
     else if (choice === 'camera') later(() => launchPicker('camera'))
-    else if (choice === 'video') later(() => launchPicker('video'))
+    else if (choice === 'video') later(() => setVideoOpen(true))
     else if (choice === 'document') later(pickDocument)
     else if (choice === 'location') setLocationsOpen(true)
     else if (choice === 'crm') setDocsOpen(true)
@@ -784,6 +861,13 @@ export default function ChatThreadScreen() {
           </View>
         )}
 
+        {prepPct != null && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 8 }}>
+            <ActivityIndicator size="small" color={COLORS.brand} />
+            <Text style={{ flex: 1, fontFamily: FONTS.body, fontSize: 12, color: COLORS.muted }}>Preparing video… {prepPct}%</Text>
+          </View>
+        )}
+
         {pendingMedia && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 8 }}>
             {pendingMedia.kind === 'image' ? (
@@ -808,84 +892,110 @@ export default function ChatThreadScreen() {
           </View>
         )}
 
-        {recorderState.isRecording ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 }}>
-            <PressableScale
-              onPress={() => stopRecording(false)}
-              style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}
-            >
-              <Ionicons name="trash-outline" size={19} color={COLORS.bad} />
-            </PressableScale>
-            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, backgroundColor: '#fff', borderRadius: 20, paddingHorizontal: 16 }}>
-              <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: COLORS.bad }} />
-              <Text style={{ fontFamily: FONTS.bodyMedium, fontSize: 13.5, color: COLORS.ink, fontVariant: ['tabular-nums'] }}>
-                {formatRecordingTime(recorderState.durationMillis)}
-              </Text>
-            </View>
-            <PressableScale
-              onPress={() => stopRecording(true)}
-              style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.brand, alignItems: 'center', justifyContent: 'center' }}
-            >
-              <Ionicons name="checkmark" size={20} color="#fff" />
-            </PressableScale>
-          </View>
-        ) : (
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 12 }}>
-            <PressableScale
-              onPress={() => setAttachOpen(true)}
-              disabled={sending}
-              accessibilityLabel="Attach"
-              style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}
-            >
-              <Ionicons name="add" size={22} color={COLORS.brand} />
-            </PressableScale>
-            {!!leadId && (
-              <PressableScale
-                onPress={() => draftReply.mutate()}
-                disabled={sending || draftReply.isPending}
-                accessibilityLabel="Draft a reply with AI"
-                style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.purple100, alignItems: 'center', justifyContent: 'center' }}
-              >
-                {draftReply.isPending
-                  ? <ActivityIndicator size="small" color={COLORS.brand} />
-                  : <Ionicons name="sparkles" size={18} color={COLORS.brand} />}
-              </PressableScale>
-            )}
-            <TextInput
-              value={draft}
-              onChangeText={setDraft}
-              placeholder={pendingMedia ? 'Add a caption…' : 'Message'}
-              placeholderTextColor={COLORS.faint}
-              multiline
-              style={{
-                flex: 1, maxHeight: 100, backgroundColor: '#fff', borderRadius: 20,
-                paddingHorizontal: 16, paddingVertical: 10, fontFamily: FONTS.body, fontSize: 14.5, color: COLORS.ink,
-              }}
-            />
-            {!draft.trim() && !pendingMedia ? (
-              <PressableScale
-                onPress={startRecording}
-                disabled={sending}
-                style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.brand, alignItems: 'center', justifyContent: 'center' }}
-              >
-                <Ionicons name="mic" size={19} color="#fff" />
-              </PressableScale>
-            ) : (
-              <PressableScale
-                onPress={handleSend}
-                disabled={sending || (!draft.trim() && !pendingMedia)}
-                style={{
-                  width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
-                  backgroundColor: sending || (!draft.trim() && !pendingMedia) ? COLORS.faint : COLORS.brand,
-                }}
-              >
-                {sending ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="send" size={17} color="#fff" />}
-              </PressableScale>
-            )}
-          </View>
+        {micHint && (
+          <Text style={{ textAlign: 'center', fontFamily: FONTS.bodyMedium, fontSize: 12, color: COLORS.muted, paddingTop: 6 }}>
+            Hold the mic to record, release to send
+          </Text>
         )}
+        <View style={{ flexDirection: 'row', alignItems: recMode === 'idle' ? 'flex-end' : 'center', gap: 8, padding: 12 }}>
+          {recMode !== 'idle' ? (
+            <>
+              {recMode === 'locked' && (
+                <PressableScale
+                  onPress={() => finishRecording(false)}
+                  accessibilityLabel="Discard recording"
+                  style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Ionicons name="trash-outline" size={19} color={COLORS.bad} />
+                </PressableScale>
+              )}
+              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, backgroundColor: '#fff', borderRadius: 22, paddingHorizontal: 16 }}>
+                <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: COLORS.bad }} />
+                <Text style={{ fontFamily: FONTS.bodyMedium, fontSize: 14, color: COLORS.ink, fontVariant: ['tabular-nums'] }}>
+                  {formatRecordingTime(recorderState.durationMillis)}
+                </Text>
+                <Text numberOfLines={1} style={{ flex: 1, textAlign: 'right', fontFamily: FONTS.bodyMedium, fontSize: 12.5, color: willCancel ? COLORS.bad : COLORS.faint }}>
+                  {recMode === 'locked' ? 'Recording…' : willCancel ? 'Release to cancel' : '‹ Slide to cancel   ↑ Lock'}
+                </Text>
+              </View>
+            </>
+          ) : (
+            <>
+              <PressableScale
+                onPress={() => setAttachOpen(true)}
+                disabled={sending || prepPct != null}
+                accessibilityLabel="Attach"
+                style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Ionicons name="add" size={22} color={COLORS.brand} />
+              </PressableScale>
+              {!!leadId && (
+                <PressableScale
+                  onPress={() => draftReply.mutate()}
+                  disabled={sending || draftReply.isPending}
+                  accessibilityLabel="Draft a reply with AI"
+                  style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.purple100, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  {draftReply.isPending
+                    ? <ActivityIndicator size="small" color={COLORS.brand} />
+                    : <Ionicons name="sparkles" size={18} color={COLORS.brand} />}
+                </PressableScale>
+              )}
+              <TextInput
+                value={draft}
+                onChangeText={setDraft}
+                placeholder={pendingMedia ? 'Add a caption…' : 'Message'}
+                placeholderTextColor={COLORS.faint}
+                multiline
+                style={{
+                  flex: 1, maxHeight: 100, backgroundColor: '#fff', borderRadius: 20,
+                  paddingHorizontal: 16, paddingVertical: 10, fontFamily: FONTS.body, fontSize: 14.5, color: COLORS.ink,
+                }}
+              />
+            </>
+          )}
+          {recMode === 'locked' ? (
+            <PressableScale
+              onPress={() => finishRecording(true)}
+              accessibilityLabel="Send voice message"
+              style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: COLORS.brand, alignItems: 'center', justifyContent: 'center' }}
+            >
+              <Ionicons name="send" size={18} color="#fff" />
+            </PressableScale>
+          ) : !draft.trim() && !pendingMedia ? (
+            // Same element while held, so the finger never loses it.
+            <View
+              {...micResponder.panHandlers}
+              accessibilityRole="button"
+              accessibilityLabel="Hold to record a voice message"
+              style={{
+                width: 40, height: 40, borderRadius: 20, backgroundColor: sending ? COLORS.faint : COLORS.brand, alignItems: 'center', justifyContent: 'center',
+                transform: [{ scale: recMode === 'holding' ? 1.5 : 1 }],
+              }}
+              pointerEvents={sending ? 'none' : 'auto'}
+            >
+              <Ionicons name="mic" size={19} color="#fff" />
+            </View>
+          ) : (
+            <PressableScale
+              onPress={handleSend}
+              disabled={sending || (!draft.trim() && !pendingMedia)}
+              style={{
+                width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+                backgroundColor: sending || (!draft.trim() && !pendingMedia) ? COLORS.faint : COLORS.brand,
+              }}
+            >
+              {sending ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="send" size={17} color="#fff" />}
+            </PressableScale>
+          )}
+        </View>
       </KeyboardAvoidingView>
 
+      <VideoRecorder
+        visible={videoOpen}
+        onClose={() => setVideoOpen(false)}
+        onRecorded={(uri, ms) => { setVideoOpen(false); prepareVideo(uri, ms) }}
+      />
       <AttachSheet
         visible={attachOpen}
         hide={Platform.OS === 'web' ? ['camera', 'video'] : undefined}

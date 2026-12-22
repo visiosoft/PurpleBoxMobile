@@ -31,6 +31,10 @@ function extFromMime(mime: string): string {
   return known[mime] || 'bin'
 }
 
+/** A customer's voice note is Ogg/Opus, which an iPhone cannot play: the
+ *  server hands it over as AAC .m4a when asked (?as=m4a). */
+const wantsM4a = (mimeType: string) => Platform.OS === 'ios' && /^audio\/(ogg|opus|webm)/i.test(mimeType || '')
+
 export function loadMediaUri(messageId: string, mimeType: string): Promise<string> {
   const cached = uris.get(messageId)
   if (cached) return cached
@@ -41,12 +45,15 @@ export function loadMediaUri(messageId: string, mimeType: string): Promise<strin
     const mediaDir = new Directory(Paths.cache, 'wa-media')
     if (!mediaDir.exists) mediaDir.create({ intermediates: true })
 
-    const dest = new File(mediaDir, `${encodeURIComponent(messageId)}.${extFromMime(mimeType)}`)
+    const m4a = wantsM4a(mimeType)
+    // The "-m4a" in the name keeps a copy saved before this existed (a file
+    // that would not play) from being picked up again.
+    const dest = new File(mediaDir, `${encodeURIComponent(messageId)}${m4a ? '-m4a' : ''}.${m4a ? 'm4a' : extFromMime(mimeType)}`)
     if (dest.exists) return dest.uri
 
     const token = await getStoredToken()
     const downloaded = await File.downloadFileAsync(
-      `${API_BASE_URL}/whatsapp-media/${encodeURIComponent(messageId)}`,
+      `${API_BASE_URL}/whatsapp-media/${encodeURIComponent(messageId)}${m4a ? '?as=m4a' : ''}`,
       dest,
       { headers: token ? { Authorization: `Bearer ${token}` } : {}, idempotent: true },
     )

@@ -53,6 +53,14 @@
       ],
       "expo-video",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "PurpleBox needs access to your camera to record videos for WhatsApp messages.",
+          "microphonePermission": "PurpleBox needs your microphone to record videos and voice notes you send to customers on WhatsApp.",
+          "recordAudioAndroid": true
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "PurpleBox needs access to your photos to attach them to WhatsApp messages.",

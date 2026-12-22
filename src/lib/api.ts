@@ -76,7 +76,11 @@ api.interceptors.response.use(
 
 export function apiError(err: unknown): string {
   if (axios.isAxiosError(err)) {
-    return (err.response?.data as { error?: string } | undefined)?.error || err.message
+    const fromServer = (err.response?.data as { error?: string } | undefined)?.error
+    if (fromServer) return fromServer
+    // No message from our own server: the upload was stopped on the way in.
+    if (err.response?.status === 413) return 'That file is too large to upload. Try a shorter video.'
+    return err.message
   }
   return err instanceof Error ? err.message : 'Something went wrong'
 }
