@@ -841,6 +841,14 @@ export default function ChatThreadScreen() {
           <Text style={{ fontFamily: FONTS.body, fontSize: 12, color: COLORS.bad, paddingHorizontal: 16, paddingTop: 4 }}>{sendErr}</Text>
         )}
 
+        {!secondReady && second?.enabled && mainWindowClosed && (
+          <Text style={{ fontFamily: FONTS.body, fontSize: 12, color: COLORS.muted, paddingHorizontal: 16, paddingTop: 6 }}>
+            {second.status === 'starting'
+              ? 'The second number is reconnecting — it can send this follow-up in a minute.'
+              : 'The second number is disconnected, so this chat can only get a template. An admin can link it again in Settings on the web.'}
+          </Text>
+        )}
+
         {secondReady && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 8 }}>
             <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 12, color: COLORS.ink3 }}>Send from</Text>
