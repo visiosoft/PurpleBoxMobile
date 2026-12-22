@@ -2,10 +2,8 @@ import { View, Text, Platform } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Tabs, useRouter } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
-import { useQuery } from '@tanstack/react-query'
 import { COLORS, FONTS } from '../../src/lib/theme'
 import { useNotifications } from '../../src/lib/notifications'
-import { leadApi } from '../../src/lib/leads'
 
 /**
  * Four tabs: Inbox (WhatsApp chats, the landing tab after sign-in), Leads,
@@ -14,8 +12,7 @@ import { leadApi } from '../../src/lib/leads'
  */
 export default function TabsLayout() {
   const router = useRouter()
-  const { waiting } = useNotifications()
-  const { data: stats } = useQuery({ queryKey: ['lead-stats'], queryFn: leadApi.stats, staleTime: 30_000 })
+  const { unread, newLeads } = useNotifications()
   const insets = useSafeAreaInsets()
   const bottomInset = insets.bottom
   const bottomPadding = bottomInset > 0 ? bottomInset : (Platform.OS === 'android' ? 12 : 10)
@@ -51,7 +48,7 @@ export default function TabsLayout() {
         name="whatsapp"
         options={{
           title: 'Chat',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="chatbubble-outline" badge={waiting} />,
+          tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="chatbubble-outline" badge={unread} />,
         }}
         listeners={({ navigation }) => ({
           tabPress: (e) => {
@@ -64,7 +61,7 @@ export default function TabsLayout() {
         name="leads"
         options={{
           title: 'Leads',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="people-outline" badge={stats?.byStatus?.new ?? 0} />,
+          tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="people-outline" badge={newLeads} />,
         }}
         listeners={({ navigation }) => ({
           tabPress: (e) => {

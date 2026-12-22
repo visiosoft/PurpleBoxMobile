@@ -60,6 +60,7 @@ export default function LeadProfileScreen() {
     queryClient.invalidateQueries({ queryKey: ['lead', id] })
     queryClient.invalidateQueries({ queryKey: ['leads'] })
     queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
+    queryClient.invalidateQueries({ queryKey: ['notif-new-leads'] })
     queryClient.invalidateQueries({ queryKey: ['follow-ups'] })
   }
 

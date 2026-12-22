@@ -187,6 +187,7 @@ export default function ChatThreadScreen() {
       invalidateLead()
       queryClient.invalidateQueries({ queryKey: ['follow-ups'] })
       queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
+      queryClient.invalidateQueries({ queryKey: ['notif-new-leads'] })
     },
   })
   function clearFollowUpIfDue() {
