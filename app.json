@@ -70,7 +70,11 @@
       [
         "expo-notifications",
         {
-          "color": "#34A853"
+          "color": "#34A853",
+          "sounds": [
+            "./assets/message_tone.wav"
+          ],
+          "defaultChannel": "messages-tone"
         }
       ],
       "expo-background-task",

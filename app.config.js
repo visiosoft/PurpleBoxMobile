@@ -2,7 +2,9 @@
 // sync: Google Play restricts READ_CALL_LOG, so the permission is stripped
 // from the merged manifest (the call-log module declares it too) and the app
 // is told not to use the feature. Sideloaded APKs keep it.
-const { withAndroidManifest, withAppBuildGradle, withGradleProperties } = require('expo/config-plugins')
+const fs = require('fs')
+const path = require('path')
+const { withAndroidManifest, withAppBuildGradle, withDangerousMod, withGradleProperties } = require('expo/config-plugins')
 
 const STORE_BUILD = process.env.STORE_BUILD === '1'
 const CALL_LOG = 'android.permission.READ_CALL_LOG'
@@ -54,7 +56,20 @@ function withGradleMemory(config) {
   })
 }
 
-module.exports = ({ config }) => withGradleMemory(withR8Optimize(withOptionalFeatures(baseConfig(config))))
+// Release builds drop resources no code refers to. The message tone is only
+// looked up by name at run time, so it has to be kept by hand or it is silent.
+function withKeptSounds(config) {
+  return withDangerousMod(config, ['android', (cfg) => {
+    const dir = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/res/raw')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'keep.xml'), `<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/message_tone" />
+`)
+    return cfg
+  }])
+}
+
+module.exports = ({ config }) => withKeptSounds(withGradleMemory(withR8Optimize(withOptionalFeatures(baseConfig(config)))))
 
 function baseConfig(config) {
   if (!STORE_BUILD) return { ...config, extra: { ...config.extra, callSync: true } }

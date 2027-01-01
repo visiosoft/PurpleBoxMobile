@@ -109,34 +109,47 @@ async function forgetAndDismiss(leadId: string) {
   }
 }
 
-/** Android notification channel for customer WhatsApp messages. The server
- *  names it in the message push (services/leadNotify.js), so it must exist
- *  on the phone first — Android drops a push for a channel it doesn't have. */
-export const MESSAGES_CHANNEL = 'messages'
+/** The app's message tone: assets/message_tone.wav, bundled by app.json. */
+const TONE = 'message_tone.wav'
+
+/** Android notification channels. The server names them in each push
+ *  (services/expoPush.js), but only to a phone that registered with
+ *  `tone: true`, since an older app has no such channels. */
+export const MESSAGES_CHANNEL = 'messages-tone'
+export const LEADS_CHANNEL = 'leads-tone'
 
 /**
- * Android channels: one for lead assignments, one for customer messages, so
- * a rep can tune each from the phone's own settings. Safe to call on every
- * launch; Android keeps whatever the person changed.
+ * One channel for new leads, one for customer messages, so a rep can tune
+ * each from the phone's own settings. Safe to call on every launch; Android
+ * keeps whatever the person changed.
+ *
+ * Android never changes the sound of a channel that exists: a new tone needs
+ * new channel ids, here, in app.json and on the server.
  */
 export async function ensureNotificationChannels(): Promise<void> {
   if (Platform.OS !== 'android') return
-  await Notifications.setNotificationChannelAsync('lead-assignments', {
-    name: 'Lead assignments',
+  await Notifications.setNotificationChannelAsync(LEADS_CHANNEL, {
+    name: 'New leads',
     description: 'A new lead has been given to you.',
     importance: Notifications.AndroidImportance.HIGH,
+    sound: TONE,
     vibrationPattern: [0, 200, 200, 200],
     lightColor: '#34A853',
   })
   await Notifications.setNotificationChannelAsync(MESSAGES_CHANNEL, {
     name: 'Messages',
-    description: 'A customer wrote to you on WhatsApp.',
+    description: 'A customer wrote to you on WhatsApp, and other alerts.',
     importance: Notifications.AndroidImportance.HIGH,
+    sound: TONE,
     vibrationPattern: [0, 150, 100, 150],
     lightColor: '#25D366',
     lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
     showBadge: true,
   })
+  // The channels before the tone, so settings do not list each one twice.
+  for (const old of ['lead-assignments', 'messages']) {
+    await Notifications.deleteNotificationChannelAsync(old).catch(() => { })
+  }
 }
 
 /** Where a tapped notification should take the rep. */
@@ -231,7 +244,7 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
     )
     if (token) {
       console.log('[Push] Successfully obtained push token:', token)
-      await api.post('/users/push-token', { token }).catch((err) => {
+      await api.post('/users/push-token', { token, tone: true }).catch((err) => {
         console.warn('[Push] Failed to save push token to server:', err)
       })
     }
@@ -250,7 +263,7 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
  */
 export function addTokenRefreshListener(): { remove: () => void } {
   return Notifications.addPushTokenListener(({ data: token }) => {
-    api.post('/users/push-token', { token }).catch(() => null)
+    api.post('/users/push-token', { token, tone: true }).catch(() => null)
   })
 }
 
@@ -335,9 +348,10 @@ export async function sendLocalTestNotification(): Promise<void> {
           name: 'Test Lead',
           leadId: '',
         },
-        sound: true,
+        sound: TONE,
       },
-      trigger: null, // Send immediately
+      // Send immediately; Android takes the sound from the channel.
+      trigger: Platform.OS === 'android' ? { channelId: LEADS_CHANNEL } : null,
     })
   } catch (err) {
     console.warn('[Push] Failed to send local test notification:', err)
