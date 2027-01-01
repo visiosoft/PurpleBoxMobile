@@ -25,6 +25,7 @@ import { setActiveChat } from '../../../src/lib/activeChat'
 import { useAuth } from '../../../src/lib/auth'
 import { COLORS, FONTS } from '../../../src/lib/theme'
 import Attachment from '../../../src/components/whatsapp/Attachment'
+import MessageText from '../../../src/components/whatsapp/MessageText'
 import ScoreSheet from '../../../src/components/whatsapp/ScoreSheet'
 import PickerSheet from '../../../src/components/PickerSheet'
 import FollowUpSheet from '../../../src/components/FollowUpSheet'
@@ -1123,9 +1124,9 @@ const MemoizedMessageBubble = memo(function MessageBubble({ msg, onDelete }: { m
         {msg.deletedAt ? (
           <Text style={{ fontFamily: FONTS.body, fontSize: 13, fontStyle: 'italic', color: COLORS.faint }}>This message was deleted</Text>
         ) : msg.media ? (
-          <Attachment messageId={msg.messageId} media={msg.media} />
+          <Attachment messageId={msg.messageId} media={msg.media} onLongPress={deletable ? () => onDelete(msg._id) : undefined} />
         ) : (
-          <Text style={{ fontFamily: FONTS.body, fontSize: 14.5, color: COLORS.ink }}>{msg.text}</Text>
+          <MessageText text={msg.text} onLongPress={deletable ? () => onDelete(msg._id) : undefined} />
         )}
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 6, marginTop: 3 }}>
           {msg.line === 'second' && (

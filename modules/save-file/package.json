@@ -1,0 +1,6 @@
+{
+  "name": "save-file",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Saves a file from the app into the phone's Downloads folder"
+}
