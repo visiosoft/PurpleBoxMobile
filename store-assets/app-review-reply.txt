@@ -1,0 +1,47 @@
+Hello App Review Team,
+
+Thank you for your message. The requested information is below and is also in the App Review Notes.
+
+1. SCREEN RECORDING
+[VIDEO LINK OR "Attached to this reply"]
+Recorded on a physical [IPHONE MODEL], iOS [VERSION]. It starts with launching the app and shows sign-in, chats, leads, a unit booking, tenants, unit search and sign-out.
+- Accounts: the app has no registration. PurpleBox creates accounts for its own staff, so there is no in-app account creation or deletion. Staff can ask PurpleBox to remove their account.
+- User-generated content: there is no public or shared content. Chats are private business conversations between PurpleBox staff and PurpleBox customers.
+- Paid content: none.
+
+2. PURPOSE AND AUDIENCE
+PurpleBox is a work tool for the employees of PurpleBox Storage, a self-storage company in Dubai, UAE. It is not a consumer app. Staff use it to answer customer WhatsApp messages, follow up enquiries, check storage unit availability, and prepare quotations and contracts. It lets them do this away from a desk, using the same account as our office web system, so customers get faster replies and records stay in one place.
+As the app is for our own staff, we intend it for unlisted distribution.
+
+3. ACCESS AND MAIN FEATURES
+Email: [DEMO EMAIL]
+Password: [DEMO PASSWORD]
+This is a sales representative account with sample data. No verification code or sample file is needed. Sales admin accounts use the same screens but see all leads and can assign them.
+- Chat tab: open a conversation to read and reply. "+" attaches photos, video, documents, a branch location or a quotation. The microphone records a voice note.
+- Leads tab: search and filter enquiries. Open one to see details, add notes and set a follow-up.
+- Book unit tab: tap New Booking, then follow Customer, Units, Quotation, Contract, Payment.
+- Profile tab: Tenants, Search units, Sign out.
+Camera, microphone and photo access are requested only when attaching or recording media for a chat. Notifications alert staff to new messages and leads.
+
+4. EXTERNAL SERVICES
+- PurpleBox API (api.purplebox.ae): our own server, including sign-in
+- MongoDB Atlas: database
+- WhatsApp (Meta): customer messaging
+- Expo Push Service and Apple Push Notification service: notifications
+- Stripe: card payment links for storage rent
+- Zoho Books: invoices
+- Google Drive: signed contract storage
+- OpenAI and Anthropic: AI-drafted replies, which staff review before sending, and lead insights
+There are no advertising or third-party analytics SDKs in the app.
+
+5. REGIONAL DIFFERENCES
+The app works the same in all regions. Our storage business operates in Dubai only, so prices are in AED and dates follow Dubai time.
+
+6. REGULATED INDUSTRY / THIRD-PARTY MATERIAL
+Self-storage is not a highly regulated industry, and the app includes no protected third-party material. PurpleBox uses its own business accounts with the services above. We can provide our UAE trade licence on request.
+
+7. IN-APP PURCHASE
+None. Nothing can be bought in the app and no features are locked behind payment. Staff can send a customer a Stripe link to pay rent for a physical storage unit. The customer pays on a web page, outside the app, for a real-world service.
+
+Kind regards,
+PurpleBox Storage
