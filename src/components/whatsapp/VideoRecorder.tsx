@@ -7,6 +7,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { COLORS, FONTS } from '../../lib/theme'
 
 const MAX_SECONDS = 120
+/* Low enough that about a minute and a half fits WhatsApp's 16 MB as recorded,
+   with nothing to re-encode before sending. Android only: an iPhone's .mov is
+   always converted, so it records at full quality. */
+const VIDEO_BPS = 1_200_000
 
 function clock(ms: number): string {
   const t = Math.floor(ms / 1000)
@@ -82,6 +86,7 @@ export default function VideoRecorder({ visible, onClose, onRecorded }: {
             facing={facing}
             mode="video"
             videoQuality="720p"
+            videoBitrate={VIDEO_BPS}
             onCameraReady={() => setReady(true)}
           />
         ) : (
