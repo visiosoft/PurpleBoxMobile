@@ -1,4 +1,4 @@
-import { api } from './api'
+import { api, API_BASE_URL } from './api'
 
 /**
  * Book Unit on the phone: the web's Bookings hub (client/src/pages/Quotations.tsx)
@@ -112,6 +112,8 @@ export type Quote = {
   contract?: { _id: string; contractNo: string; status: string; approvalStatus?: string } | string | null
   flowStep?: number
   flowStepsDone?: boolean[]
+  /** Set when the quotation itself was paid by card (its own payment link). */
+  stripePaidAt?: string | null
 }
 
 export type DeletedQuote = {
@@ -131,6 +133,8 @@ export type FlowInvoice = {
   paymentMade?: number
   items?: InvoiceLine[]
   stripePaymentLinkUrl?: string | null
+  cardFeeEnabled?: boolean
+  cardFeePct?: number
   zohoBooksSyncId?: string | null
   zohoBooksSyncError?: string | null
 }
@@ -155,7 +159,22 @@ export type PlanPreview = {
   /** The server's own total for the quote body (services/quotePricing.js normalizeBody). */
   quoteTotal?: number
 }
-export type PayLink = { payUrl: string; balanceDue: number; feePct: number; feeAmount?: number; totalCharged: number; zohoInvoiceNumber?: string | null }
+/** Automatic card payments for the rest of a contract's schedule (server services/cardSubscription.js). */
+export type CardSubscription = {
+  /** Whether a subscription link can be made, and if not, why. */
+  available: boolean; reason: string
+  rows: { dueDate: string; amount: number; charged: number }[]
+  /** "AED 972.55 every 4 weeks from … (5 payments, the last on …)" */
+  text: string
+  current: null | {
+    status: 'link' | 'starting' | 'active' | 'failed' | 'stopped' | 'finished'
+    error: string; stoppedWhy: string
+    /** The contract's payments were changed after the customer agreed to these. */
+    changed: boolean
+    rows: { dueDate: string; amount: number; charged: number; paidAt: string | null; error: string }[]
+  }
+}
+export type PayLink = { payUrl: string; balanceDue: number; feePct: number; feeAmount?: number; totalCharged: number; zohoInvoiceNumber?: string | null; recurring?: boolean; recurringText?: string }
 
 /** ID_DOC_TYPES on the web — one of these must be on file before a contract. */
 export const ID_DOC_TYPES = ['emirates_id', 'passport', 'id_proof']
@@ -254,9 +273,13 @@ export const bookingApi = {
   cancelContract: (id: string, reason: string) => api.post(`/contracts/${id}/cancel`, { reason }),
 
   // Payment
+  /** Our own address for an invoice's card link: it always opens the newest one made. */
+  invoicePayUrl: (invoiceId: string) => `${API_BASE_URL}/invoices/pay/link/${invoiceId}`,
   /** The first invoice into Zoho Books (marked sent), then a Stripe card link for its balance. */
-  invoicePayLink: (invoiceId: string) =>
-    api.post<PayLink>(`/invoices/${invoiceId}/payment-link`, { channel: 'link', zoho: true }, { timeout: 90_000 }).then((r) => r.data),
+  invoicePayLink: (invoiceId: string, recurring = false) =>
+    api.post<PayLink>(`/invoices/${invoiceId}/payment-link`, { channel: 'link', zoho: true, ...(recurring ? { recurring: true } : {}) }, { timeout: 90_000 }).then((r) => r.data),
+  cardSubscription: (contractId: string) => api.get<CardSubscription>(`/contracts/${contractId}/card-subscription`).then((r) => r.data),
+  stopCardSubscription: (contractId: string, reason: string) => api.post<{ stopped: boolean }>(`/contracts/${contractId}/card-subscription/stop`, { reason }, { timeout: 60_000 }).then((r) => r.data),
 
   // Hand-over
   accountsUsers: () =>

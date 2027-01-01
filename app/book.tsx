@@ -20,6 +20,7 @@ import {
 import { COLORS, FONTS } from '../src/lib/theme'
 import CustomerStep from '../src/components/booking/CustomerStep'
 import UnitsStep from '../src/components/booking/UnitsStep'
+import { AutoPaymentsCard, LinkTypePicker } from '../src/components/booking/CardSubscription'
 import QuoteSummarySheet from '../src/components/booking/QuoteSummarySheet'
 import { AgreementPlan, InstalmentRows, UpfrontPicker } from '../src/components/booking/PlanEditor'
 import { HandOverCard, IdDocsCard, PersonsEditor, TextSheet, type Note } from '../src/components/booking/ContractParts'
@@ -307,7 +308,8 @@ function Wizard({ init, unitParam }: { init: Init; unitParam?: string }) {
   const paid = Boolean(invoice && (invoice.status === 'paid' || (invoiceTotal > 0 && paidTotal >= invoiceTotal - 0.01)))
   const signed = Boolean(contract && !['draft', 'pending_signature', 'cancelled'].includes(contract.status))
   const [payLink, setPayLink] = useState<PayLink | null>(null)
-  const payUrl = payLink?.payUrl || invoice?.stripePaymentLinkUrl || ''
+  // Our own address, not Stripe's: it keeps working in a sent message when a new link replaces an expired one.
+  const payUrl = payLink?.payUrl || (invoice?.stripePaymentLinkUrl ? bookingApi.invoicePayUrl(invoice._id) : '')
 
   const [awaitingId, setAwaitingId] = useState(false)
   const docs = useQuery({
@@ -562,12 +564,33 @@ function Wizard({ init, unitParam }: { init: Init; unitParam?: string }) {
     if (contractId && quoteId) setUpfront.mutate(weeks)
     else patch({ upfrontWeeks: weeks, agreementRows: [] })
   }
+  /* The rest of the contract charged to the same card, every four weeks. The
+     server says whether this contract can have it and what it would charge. */
+  const cardSub = useQuery({
+    queryKey: ['card-subscription', contractId],
+    queryFn: () => bookingApi.cardSubscription(contractId),
+    enabled: !!contractId && step === 4,
+  })
+  const [oneTime, setOneTime] = useState(false)
+  const recurring = !oneTime && !!cardSub.data?.available
+  const [stopOpen, setStopOpen] = useState(false)
+  const stopSub = useMutation({
+    mutationFn: (reason: string) => bookingApi.stopCardSubscription(contractId, reason),
+    onSuccess: () => { setStopOpen(false); setPayLink(null); cardSub.refetch(); flow.refetch(); setNote({ ok: true, text: 'Automatic payments stopped. The card will not be charged again.' }) },
+    onError: (e) => { setStopOpen(false); setNote({ ok: false, text: apiError(e) }) },
+  })
   const makePayLink = useMutation({
-    mutationFn: () => bookingApi.invoicePayLink(invoice!._id),
-    onSuccess: (l) => { setPayLink(l); flow.refetch(); qc.invalidateQueries({ queryKey: ['quotes'] }) },
+    mutationFn: () => bookingApi.invoicePayLink(invoice!._id, recurring),
+    onSuccess: (l) => { setPayLink(l); flow.refetch(); cardSub.refetch(); qc.invalidateQueries({ queryKey: ['quotes'] }) },
     onError: (e) => setNote({ ok: false, text: apiError(e) }),
   })
-  const payMessage = (url: string) => `Hello ${name},\n\nThank you for signing ${contract?.contractNo || 'your contract'}. Your first payment is ${AED(payLink?.balanceDue ?? invoiceTotal - paidTotal)}${payLink && payLink.feePct > 0 ? ` (+ ${payLink.feePct}% card fee, ${AED(payLink.totalCharged)} total)` : ''}.\n\nPay online: ${url}\n\nThank you — PurpleBox`
+  // A link made earlier (or on the web) says its card fee too, worked out as the server does.
+  const payDue = payLink?.balanceDue ?? Math.max(0, invoiceTotal - paidTotal)
+  const payFeePct = payLink?.feePct ?? (invoice?.cardFeeEnabled ? invoice.cardFeePct ?? 0 : 0)
+  const payCharged = payLink?.totalCharged ?? payDue + Math.round(payDue * payFeePct) / 100
+  // What the link made says it will charge later: from the link itself, or the one already waiting.
+  const linkText = payLink ? (payLink.recurring ? payLink.recurringText : '') : cardSub.data?.current?.status === 'link' ? cardSub.data.text : ''
+  const payMessage = (url: string) => `Hello ${name},\n\nThank you for signing ${contract?.contractNo || 'your contract'}. Your first payment is ${AED(payDue)}${payFeePct > 0 ? ` (+ ${payFeePct}% card fee, ${AED(payCharged)} total)` : ''}.${linkText ? `\n\nAfter that, the same card is charged automatically: ${linkText}.` : ''}\n\nPay online: ${url}\n\nThank you — PurpleBox`
 
   async function copy(text: string, what: string) {
     const how = await copyText(text)
@@ -877,7 +900,7 @@ function Wizard({ init, unitParam }: { init: Init; unitParam?: string }) {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <Ionicons name="checkmark-circle" size={24} color={COLORS.success} />
                 <View style={{ flex: 1 }}>
-                  <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 15, color: COLORS.success }}>Paid — {AED(paidTotal)} on {invoice.invoiceNo}</Text>
+                  <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 15, color: COLORS.success }}>Paid — {AED(Number(invoice.paymentMade) || paidTotal)} on {invoice.invoiceNo}</Text>
                   <Text style={mutedText}>The booking is complete.</Text>
                 </View>
               </View>
@@ -886,6 +909,9 @@ function Wizard({ init, unitParam }: { init: Init; unitParam?: string }) {
             <>
               {!signed && (
                 <Banner kind="warn" text={`${contract?.contractNo} is not signed yet. The usual order is signing first, then the payment link — you can still make it now if they want to pay first.`} />
+              )}
+              {!!resume?.stripePaidAt && (
+                <Banner kind="warn" text={`${quoteNo || 'The quotation'} was already paid by card with its own payment link. Check with accounts before asking for this payment.`} />
               )}
               <Card title="First payment" subtitle="A Zoho invoice and a card link for it. Paid by card, it is marked paid here and in Zoho." tone="accent">
                 {!!quoteId && (
@@ -905,9 +931,15 @@ function Wizard({ init, unitParam }: { init: Init; unitParam?: string }) {
                 )}
                 {!!invoice.zohoBooksSyncError && <View style={{ marginTop: 8 }}><Banner kind="warn" text={invoice.zohoBooksSyncError} /></View>}
 
+                {!payUrl && cardSub.isLoading && <ActivityIndicator color={COLORS.purple600} style={{ marginTop: 12 }} />}
+                {!payUrl && cardSub.isError && <View style={{ marginTop: 10 }}><Banner kind="warn" text={`Could not check for automatic payments, so this will be a one-time link: ${apiError(cardSub.error)}`} /></View>}
+                {!payUrl && !readOnly && !!cardSub.data && (
+                  <LinkTypePicker sub={cardSub.data} oneTime={oneTime} onChange={setOneTime} disabled={makePayLink.isPending} />
+                )}
                 {payUrl ? (
                   <View style={{ marginTop: 12, gap: 8 }}>
-                    <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 12.5, color: COLORS.ink }}>Payment link — waiting for the payment</Text>
+                    <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 12.5, color: COLORS.ink }}>{linkText ? 'Subscription link' : 'One-time link'} — waiting for the payment</Text>
+                    {!!linkText && <Text style={{ ...mutedText, fontSize: 12 }}>After the first payment: {linkText}.</Text>}
                     <Text selectable style={{ fontFamily: FONTS.body, fontSize: 12, color: COLORS.ink, padding: 10, borderRadius: 10, backgroundColor: COLORS.surfaceAlt }}>{payUrl}</Text>
                     <View style={{ flexDirection: 'row', gap: 8 }}>
                       <SecondaryButton grow icon="copy-outline" label="Copy" onPress={() => copy(payUrl, 'Payment link')} />
@@ -915,20 +947,30 @@ function Wizard({ init, unitParam }: { init: Init; unitParam?: string }) {
                     </View>
                     {!readOnly && (
                       <PrimaryButton full color={COLORS.whatsapp} icon="logo-whatsapp" label="Send on WhatsApp"
-                        onPress={() => confirmAction('Send the payment link?', `${name} gets the card link for ${AED(payLink?.balanceDue ?? invoiceTotal - paidTotal)} on WhatsApp.`, 'Send',
+                        onPress={() => confirmAction('Send the payment link?', `${name} gets the card link for ${AED(payDue)} on WhatsApp.`, 'Send',
                           () => sendOnWhatsApp(payMessage(payUrl), 'Payment link'))} />
                     )}
-                    <LinkText label={flow.isFetching ? 'Checking…' : 'Check for the payment'} onPress={() => flow.refetch()} />
+                    <Text style={{ ...mutedText, fontSize: 11.5 }}>Works for 24 hours after it is made.</Text>
+                    <LinkText label={flow.isFetching ? 'Checking…' : 'Check for the payment'} onPress={() => { flow.refetch(); cardSub.refetch() }} />
+                    {!readOnly && !makePayLink.isPending && <LinkText label="Change the link type" color={COLORS.ink3} onPress={() => setPayLink(null)} />}
+                    {!readOnly && (
+                      <LinkText label={makePayLink.isPending ? 'Making a new link…' : 'Link expired? Make a new one'}
+                        onPress={() => { if (!makePayLink.isPending) confirmAction('Make a new payment link?', `Use this when the old link has expired. Check first that ${name} has not already paid.`, 'Make a new one', () => makePayLink.mutate()) }} />
+                    )}
                   </View>
                 ) : !readOnly && (
                   <View style={{ marginTop: 12 }}>
-                    <PrimaryButton full icon="card-outline" label="Make the Zoho invoice & payment link" busy={makePayLink.isPending}
-                      onPress={() => confirmAction('Make the invoice and payment link?', `${invoice.invoiceNo} goes into Zoho Books (marked sent) and a card link is made for it. Nothing is sent to ${name} until you send the link.`, 'Make it', () => makePayLink.mutate())} />
+                    <PrimaryButton full icon="card-outline" label={recurring ? 'Make the subscription link' : 'Make the one-time link'} busy={makePayLink.isPending} disabled={cardSub.isLoading}
+                      onPress={() => confirmAction('Make the invoice and payment link?', `${invoice.invoiceNo} goes into Zoho Books (marked sent) and a card link is made for it.${recurring ? ` After paying it, the same card is charged automatically: ${cardSub.data?.text}.` : ' It charges once.'} Nothing is sent to ${name} until you send the link.`, 'Make it', () => makePayLink.mutate())} />
                   </View>
                 )}
               </Card>
             </>
           )
+        )}
+
+        {step === 4 && !!cardSub.data?.current && cardSub.data.current.status !== 'link' && (
+          <AutoPaymentsCard sub={cardSub.data.current} onStop={readOnly ? undefined : () => setStopOpen(true)} />
         )}
 
         {step === 4 && !!contract && (
@@ -984,6 +1026,9 @@ function Wizard({ init, unitParam }: { init: Init; unitParam?: string }) {
           <TextSheet visible={signOpen} title="Sign in person" initial={name} confirmLabel="Sign contract" busy={signInPerson.isPending}
             message={`${name || 'The customer'} types their full name to sign ${contract.contractNo} here, on this phone.`}
             placeholder="Full name" onClose={() => setSignOpen(false)} onConfirm={(t) => signInPerson.mutate(t)} />
+          <TextSheet visible={stopOpen} title="Stop automatic payments?" confirmLabel="Stop payments" destructive busy={stopSub.isPending}
+            message={`${name || 'The customer'}'s card will not be charged again for ${contract.contractNo}. Payments already taken stay. This cannot be switched back on here.`}
+            placeholder="Reason" onClose={() => setStopOpen(false)} onConfirm={(t) => stopSub.mutate(t)} />
           <TextSheet visible={cancelOpen} title={`Cancel ${contract.contractNo}?`} confirmLabel="Cancel contract" destructive busy={cancelContract.isPending}
             message="The units are released. Say why — it is kept on the contract." placeholder="Reason"
             onClose={() => setCancelOpen(false)} onConfirm={(t) => cancelContract.mutate(t)} />
